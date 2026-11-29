@@ -11,7 +11,7 @@ export function download(content: string | Blob, name: string, type = 'applicati
 const cell = (value: unknown) => `"${String(value ?? '').replace(/^[\t\r\n ]*[=+@-]/, "'$&").replaceAll('"', '""')}"`;
 export function scheduleCsv(scene: Scene) {
   const rows: unknown[][] = [['Niveau', 'Lot', 'Repère', 'Désignation', 'X (m)', 'Y (m)', 'Z (m)', 'Câble', 'Destination provisoire', 'Longueur estimée (m)', 'Statut', 'Local', 'Référence prévue']];
-  for (const level of scene.levels) for (const device of level.devices) rows.push([level.level_id, device.lot, device.id, CATALOG[device.symbol_code].label, device.position.x, device.position.y, device.position.z, device.cable.type, device.cable.target_rack, device.cable.calc_length_m, device.cable.status, level.architecture.rooms.find(r=>r.id===device.room_id)?.name??'', priceLine(device.symbol_code,scene.estimate??defaults).reference]);
+  for (const level of scene.levels) for (const device of level.devices) rows.push([level.level_id, device.lot, device.id, CATALOG[device.symbol_code].label, device.position.x, device.position.y, device.position.z, device.cable.type, device.cable.target_control??device.cable.target_rack, device.cable.calc_length_m, device.cable.status, level.architecture.rooms.find(r=>r.id===device.room_id)?.name??'', priceLine(device.symbol_code,scene.estimate??defaults).reference]);
   return '\ufeff' + rows.map(row => row.map(cell).join(';')).join('\r\n');
 }
 

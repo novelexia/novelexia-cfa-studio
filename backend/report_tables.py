@@ -82,11 +82,11 @@ def quote_pages(pdf, scene):
     settings=estimate["settings"]
     basis={"allowance":"Budget indicatif","manual":"Prix saisi","supplier":"Fournisseur"}
     rows=[[r["label"],r["reference"] or "À spécifier",r["qty"],money(r["unit_xof"]),money(r["material"]),
-           money(r["labour"]),basis[r["basis"]]+" "+r["price_date"]] for r in estimate["rows"]]
+           money(r["labour"])," · ".join(filter(None, [basis[r["basis"]], r.get("source_name"), r["price_date"]]))] for r in estimate["rows"]+estimate["extras"]]
     rows.extend([
         ["Fournitures équipements","","","",money(estimate["supplies"]),"",""],
         [f"Câbles CFA · {estimate['cableMetres']:.1f} m","Longueurs calculées","",money(settings["cable_xof_m"]),money(estimate["routedCable"]),"",""],
-        [f"Câble éclairage · {settings['lighting_cable_m']:g} m","Métré saisi" if settings["lighting_cable_m"] else "À métrer si éclairage prévu","",money(settings["lighting_cable_xof_m"]),money(estimate["lightingCable"]),"",""],
+        [f"Câble éclairage · {estimate['lightingMetres']:g} m",f"Commandes calculées + {settings['lighting_cable_m']:g} m saisis","",money(settings["lighting_cable_xof_m"]),money(estimate["lightingCable"]),"",""],
         ["Pose équipements",f"{money(settings['labour_xof_hour'])} FCFA / h","","","",money(estimate["labour"]),""],
         ["Étude et plans d’installation",f"{settings['design_hours']} h × {money(settings['design_xof_hour'])} FCFA / h","","","",money(estimate["design"]),""],
         ["Total HT","","","",money(estimate["subtotal"]),"","FCFA"],

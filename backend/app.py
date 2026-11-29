@@ -141,13 +141,16 @@ def bootstrap(request: Request):
 @app.post("/api/engine/generate", include_in_schema=False)
 @app.post("/api/generate")
 def api_generate(job: Job, request: Request):
-    return operation(job, request, lambda scene, _: generate(scene, job.level_id, job.lots))
+    def generate_and_wire(scene, _):
+        generate(scene, job.level_id, job.lots)
+        return route(scene, job.level_id, propose=True)
+    return operation(job, request, generate_and_wire)
 
 
 @app.post("/api/engine/route", include_in_schema=False)
 @app.post("/api/route")
 def api_route(job: Job, request: Request):
-    return operation(job, request, lambda scene, _: route(scene, job.level_id))
+    return operation(job, request, lambda scene, _: route(scene, job.level_id, propose=True))
 
 
 @app.post("/api/engine/rooms", include_in_schema=False)

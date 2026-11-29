@@ -10,12 +10,60 @@ const bundle = await build({
   stdin: { contents: "export * from './lib/scene'; export * from './lib/routing'; export * from './lib/dxf-import'; export * from './lib/validation'; export * from './lib/plan-skills'; export * from './lib/export'; export * from './lib/architecture'; export * from './lib/estimate';", resolveDir: root, loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, routeScene, importReviewDxf, parseScene, suggestedProfile, reviewDxf, scheduleCsv, calibrateLevel, metricFactor, roomDimensions, defaults, estimateProject } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
+const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, calculateWiring, updateWiring, routeScene, importReviewDxf, parseScene, suggestedProfile, reviewDxf, scheduleCsv, calibrateLevel, metricFactor, roomDimensions, defaults, estimateProject } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
 const sceneFor = level => ({ schema_version: '0.1', project_id: 'test-project', name: 'Technical review', scale_px_per_meter: 50, coordinate_system: 'metres_x_right_y_down_z_up', rules: structuredClone(DEFAULT_RULES), levels: [level] });
 const add = (level, symbol, x, y, angle = 0, generated = false, room = null) => { const device = deviceAt(level, symbol, x, y, angle, generated, room); level.devices.push(device); return device; };
 const room = (id = 'r1', type = 'OFFICE', ceiling = 2.8) => ({ id, name: 'Local', type, ceiling_height: ceiling, polygon: [point(0, 0), point(10, 0), point(10, 6), point(0, 6)] });
 const lineDxf = units => `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n${units}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALLS\n10\n1000\n20\n2000\n30\n300\n11\n5000\n21\n2000\n31\n300\n0\nENDSEC\n0\nEOF\n`;
 
+
+test('automatic infrastructure, manual bends and calibrated reference survive recalculation and round trip', () => {
+  const l=blankLevel(), s=sceneFor(l);
+  add(l,'RJ45',0,0);add(l,'RJ45',8,0);
+  calculateWiring(s,0);
+  const rack=l.devices.find(d=>d.symbol_code==='RACK'), outlet=l.devices[1];
+  assert.equal(l.cable_trays.length,1);
+  assert.equal(l.cable_trays[0].generated,true);
+  assert.equal(outlet.cable.target_rack,rack.id);
+  outlet.cable.override={target_id:rack.id,via:[[8,2,.3],[0,2,.3]]};
+  updateWiring(s,0);
+  assert.equal(outlet.cable.calc_length_m,Math.round((2+8+Math.hypot(2,.3)+2)*100)/100);
+  calibrateLevel(l,2,{a:point(0,0),b:point(8,0),metres:16});calculateWiring(s,0,false);
+  assert.deepEqual(l.calibration_reference.end,[16,0,0]);
+  assert.deepEqual(outlet.cable.override.via,[[16,4,.3],[0,4,.3]]);
+  // Last segment is a diagonal into the rack, with only horizontal distances rescaled.
+  assert.equal(outlet.cable.calc_length_m,Math.round((4+16+Math.hypot(4,.3)+2)*100)/100);
+  calculateWiring(s,0);
+  assert.equal(l.devices.filter(d=>d.symbol_code==='RACK').length,1);
+  assert.equal(l.cable_trays.length,1);
+  parseScene(JSON.parse(JSON.stringify(s)));
+  l.calibrated=false;
+  assert.throws(()=>routeScene(s,0),/Calibrez/);
+  assert.equal(estimateProject(s).cableMetres,0);
+});
+
+test('wired lighting goes to the local control at its own rate and leaves wireless equipment alone',()=>{
+  const l=blankLevel(),s=sceneFor(l);l.architecture.rooms=[room('balcon','BALCONY')];
+  const light=add(l,'LIGHT',6,3,0,false,'balcon'),control=add(l,'DIMMER',2,0,0,false,'balcon');
+  const gateway=add(l,'GATEWAY',0,0);
+  l.wired_lighting=true;calculateWiring(s,0);
+  assert.equal(light.cable.target_control,control.id);assert.equal(light.cable.target_rack,null);
+  assert.equal(light.cable.calc_length_m,10.65);assert.equal(gateway.cable.calc_length_m,null);
+  assert.equal(l.cable_trays.length,0);assert.equal(l.devices.length,3);
+  const q=estimateProject(s);assert.equal(q.cableMetres,0);assert.equal(q.lightingCable,Math.round(10.65*850));
+  parseScene(s);
+  l.wired_lighting=false;calculateWiring(s,0);assert.equal(light.cable.calc_length_m,null);
+});
+
+test('old uncalibrated project distances do not reach a quote or schedule',()=>{
+  const old=routeScene(demoScene(),0);
+  old.levels[0].calibrated=false;
+  const loaded=parseScene(old);
+  assert.ok(old.levels[0].devices.some(d=>d.cable.calc_length_m>0));
+  assert.ok(loaded.levels[0].devices.every(d=>d.cable.calc_length_m===null));
+  assert.equal(estimateProject(loaded).cableMetres,0);
+  assert.equal(loaded.levels[0].wiring_active,true);
+});
 
 test('calibration preserves a traced footprint, openings, furniture and elevation together', () => {
   const level=blankLevel('R+1',3);

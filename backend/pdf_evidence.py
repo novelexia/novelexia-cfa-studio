@@ -15,14 +15,19 @@ ROOM_LABELS = {
     "OFFICE": "Bureau", "MEETING": "Salle de réunion", "HALL": "Accueil", "WC": "WC",
     "GUARD": "Guérite", "WORKSHOP": "Atelier", "TECH": "Local technique", "CORRIDOR": "Circulation",
     "BEDROOM": "Chambre", "KITCHEN": "Cuisine", "LIVING": "Séjour", "OTHER": "Local",
+    "BALCONY": "Balcon", "TERRACE": "Terrasse", "BATHROOM": "Salle de bains", "LAUNDRY": "Buanderie",
+    "STORAGE": "Cellier", "GARAGE": "Garage", "STAIRS": "Escalier",
 }
 PATTERNS = {
     "GUARD": r"guerite|poste de garde", "TECH": r"local (?:technique|tehnique|tech\.)|salle serveur",
-    "WC": r"w\.?\s*c\.?|toil(?:ette)?s?|sanitaires?|sdb|sde|salle (?:d.eau|de bain[s]?)",
+    "WC": r"w\.?\s*c\.?|toil(?:ette)?s?|sanitaires?",
+    "BATHROOM": r"s\.?\s*d\.?\s*[be]\.?|salle (?:d.eau|de bains?)|douche",
     "WORKSHOP": r"atelier", "MEETING": r"(?:salle de )?(?:reunion|crise)", "OFFICE": r"bureaux?|br\s+dg|open space",
     "HALL": r"acc(?:ueil|euil)|hall", "CORRIDOR": r"deg(?:agement)?|couloir|circulation|ciruculation|sas",
     "BEDROOM": r"chambre", "KITCHEN": r"cuisine|cuisisne", "LIVING": r"salon|sejour|salle a mang(?:er|e)",
-    "OTHER": r"dressing|terrasse|rangement|rgmt|garage|parking|buanderie|reserve",
+    "BALCONY": r"balcons?|loggia", "TERRACE": r"terrasses?|veranda", "LAUNDRY": r"buanderie|laverie",
+    "STORAGE": r"cellier|reserve|rangement|rgmt|debarras|dressing", "GARAGE": r"garage|parking",
+    "STAIRS": r"esc(?:alier)?s?\.?|cage d.escalier",
 }
 AREA = re.compile(r"(?:A\s*:\s*)?(\d+(?:[.,]\d+)?)\s*m\s*[²2]", re.I)
 SCALE = re.compile(r"\b(?:éch(?:elle)?|ech(?:elle)?|scale)\.?\s*:?\s*1\s*[:/]\s*(\d{1,4})\b", re.I)

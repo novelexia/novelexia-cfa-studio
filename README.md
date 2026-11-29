@@ -29,15 +29,21 @@ Automatic placement is a **pre-study aid**. The rule defaults and provisional sy
 
 In **Conception IA → Plan d’étage**, request a trace of the active PDF page, compare it with the source and apply it. The editor supports named rooms, walls, doors with their swing, windows and oriented furniture. Printed labels are matched by position. A dimension or drawing scale gives provisional measurements. When neither is legible, consistent printed room areas can also suggest a scale. Confirm it under **Vérifier l’échelle**, then review the floor before generating equipment.
 
-Select **Éclairage et commandes** to generate light points with on/off switches or dimmers. Set the default on the left or override it per room in **Propriétés**. **Domotique & GTB** includes a gateway such as the Schneider Wiser hub. Power circuits, compatibility of loads and dimmers, and illuminance require a separate electrical design.
+The room list and PDF tracer recognize balconies, terraces, bathrooms, utility rooms, storage rooms, garages and stairs. In **Calibrer**, select two points with a known distance. The saved **Cote de référence** gives access to that measurement again. **Mesurer** reports other distances in metres.
 
-Open **Devis** to set materials, installation minutes, hourly rates, drawing hours, cable rates and tax. The quote uses calculated CFA cable lengths and has a separate field for a lighting power-cable takeoff from the electrical design. All default amounts are editable budget assumptions in XOF. Each line identifies its price basis. The starting catalogue includes manufacturer references and public technical sources. **Actualiser depuis Internet** refreshes supported device records. To import dated local supplier prices, set `CFA_SUPPLIER_FEED_URL` on the backend to a trusted HTTPS JSON feed. A feed is a complete supplier snapshot, for example:
+**Calculer le câblage** routes wired devices on the calibrated floor. Equipment generation also runs it. If infrastructure is missing, the studio proposes a rack and an editable tray, using the technical room and circulation space when available. Select a tray to change its vertices, or select a cable or device and open **Modifier le tracé** to set its destination and XYZ bends. Moving equipment or adjusting the reference recalculates lengths, vertical drops and the configured service allowance. Verify suggested destinations and wall crossings against the installation.
+
+Select **Éclairage et commandes** for lights, switches and dimmers. **Métrer les commandes filaires** connects each light to a control in its room. The quote prices these lengths at the lighting cable rate. Enter supplementary feeders in the quote. Wireless controls and the Wiser gateway can be placed without creating these wired runs.
+
+Open **Devis** to see quantities, references, unit prices, price origins, material, labour and totals in XOF. **Catalogue** lists manufacturer references with their budget allowances, dated supplier offers and workshop prices. Add equipment to the shared catalogue, apply an offer to matching devices on the plan, or add a separate quote line with its own quantity. A saved quote keeps its prices until you deliberately apply an update.
+
+Administrators configure public HTTPS supplier feeds in **Sources de confiance**. Each enabled feed supplies a complete Burkina Faso price list in XOF. **Catalogue → Actualiser depuis Internet** refreshes these offers and the supported technical sheets. A failed feed keeps its last accepted snapshot. Disabling or removing a source withdraws its offers from the catalogue. Installations can also supply a feed using `CFA_SUPPLIER_FEED_URL`. The following example shows the expected format.
 
 ```json
 {"market":"BF","currency":"XOF","products":[{"symbol":"DIMMER","manufacturer":"Schneider Electric","reference":"CCT5010-0001","label":"Variateur Wiser","url":"https://supplier.example/wiser","unit_ht_xof":41000,"price_date":"2026-11-29"}]}
 ```
 
-Select an offer in the project to use its unit price and date. A catalogue refresh preserves existing project rates. Catalogue definitions and default allowances are in [the equipment catalogue](backend/equipment/catalog.json).
+Use an existing symbol code for equipment placed on the drawing or `ACCESSORY` for a separate supply. The starter references and budget allowances are in the [equipment catalogue](backend/equipment/catalog.json).
 
 ## Identity
 
@@ -156,7 +162,7 @@ backend/.venv/bin/python -m pytest backend/tests tests -q
 npm run build
 ```
 
-The Chromium layout tests exercise independent sidebar scrolling, the footer and the inspector toggle at desktop, tablet and phone sizes.
+The Chromium tests exercise independent sidebar scrolling, the footer and the inspector toggle at desktop, tablet and phone sizes, alongside room editing, calibration, wiring and quote workflows.
 
 ```sh
 npx playwright install --with-deps --only-shell chromium

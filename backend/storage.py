@@ -98,6 +98,14 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS request_limits (
                 rate_key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS supplier_sources (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 1,
+                offers TEXT NOT NULL DEFAULT '[]', updated_at TEXT, last_error TEXT
+            );
+            CREATE TABLE IF NOT EXISTS manual_products (
+                symbol TEXT NOT NULL, manufacturer TEXT NOT NULL, reference TEXT NOT NULL, product TEXT NOT NULL,
+                PRIMARY KEY(symbol,manufacturer,reference)
+            );
             CREATE TABLE IF NOT EXISTS audit_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT, event TEXT NOT NULL,
                 target_id TEXT, created_at TEXT NOT NULL

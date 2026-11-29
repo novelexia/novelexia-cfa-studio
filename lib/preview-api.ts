@@ -2,10 +2,11 @@
 import {demoScene, clone, type Scene} from './scene';
 import {routeScene} from './routing';
 import {parseScene} from './validation';
+import {products,offerKey,type Product,type SupplierSource} from './estimate';
 import type {AccountUser} from './account-client';
 
 type PreviewProvider={id:string;label:string;enabled:boolean;configured:boolean;default_model:string;models:string[];revision:number};
-type PreviewState={signedIn:boolean;users:AccountUser[];projects:Array<{scene:Scene;revision:number;updated_at:string}>;providers:PreviewProvider[];ai:{enabled:boolean;provider:string;model:string;revision:number}};
+type PreviewState={manualProducts?:Product[];supplierSources?:SupplierSource[];signedIn:boolean;users:AccountUser[];projects:Array<{scene:Scene;revision:number;updated_at:string}>;providers:PreviewProvider[];ai:{enabled:boolean;provider:string;model:string;revision:number}};
 const KEY='novelexia-cfa-visual-demo-v03';
 const originalFetch=window.fetch.bind(window);
 function initial():PreviewState {
@@ -39,6 +40,26 @@ export function installPreviewAPI(){
   if(path==='/api/account/me'&&method==='PATCH'){state.users[0].display_name=String(body.display_name||'Atelier Novelexia').slice(0,100);persist();return response(session());}
   if(path==='/api/account/password')return fail('Le changement de mot de passe est disponible sur le serveur de production.');
   if(path==='/api/runtime')return response({cad_backend_configured:false,preview:true});
+  if(path.startsWith('/api/equipment/')){
+   const sources=state.supplierSources??[],manual=state.manualProducts??[];
+   const next={...state};
+   if(path==='/api/equipment/catalog/products' && (method==='PUT'||method==='POST')){
+    const p={...body,basis:'manual',source_id:'manual',source_name:'Catalogue atelier'} as Product;
+    if(method==='POST'&&manual.some(old=>offerKey(old)===offerKey(p)))return fail('Cette référence existe déjà. Utilisez « Saisir un prix atelier ».',409);
+    next.manualProducts=[...manual.filter(old=>offerKey(old)!==offerKey(p)),p];
+   }else if((path==='/api/equipment/sources'&&method==='POST')||(path.startsWith('/api/equipment/sources/')&&method==='PUT')){
+    if(method==='POST'&&sources.length>=12)return fail('La liste accepte douze flux fournisseur.',422);
+    const id=method==='PUT'?path.split('/').at(-1)!:crypto.randomUUID();
+    if(sources.some(s=>s.id!==id&&s.url===body.url))return fail('Ce flux figure déjà dans les sources.',409);
+    next.supplierSources=[...sources.filter(s=>s.id!==id),{id,name:String(body.name),url:String(body.url),enabled:body.enabled===true}];
+   }else if(path.startsWith('/api/equipment/sources/')&&method==='DELETE'){
+    next.supplierSources=sources.filter(s=>s.id!==path.split('/').at(-1));
+   }else if(path!=='/api/equipment/catalog'||method!=='GET')return fail('Actualisation disponible sur le serveur du studio.',501);
+   if(method!=='GET'){if(!persist(next))return fail('Stockage du navigateur indisponible.',507);state=next;}
+   const local=state.manualProducts??[];
+   const base=products.filter(p=>!local.some(m=>m.symbol===p.symbol&&m.manufacturer===p.manufacturer&&m.reference===p.reference));
+   return response({products:[...base,...local],sources:state.supplierSources??[],messages:[],updated_at:null});
+  }
   if(path==='/api/projects'){
    const id=url.searchParams.get('id');
    if(method==='GET'&&id){const project=state.projects.find(p=>p.scene.project_id===id);return project?response(project):fail('Projet introuvable.',404);}

@@ -1,6 +1,7 @@
 """Curated product identities and optional supplier offers for Burkina Faso."""
 from datetime import date, datetime, timezone, timedelta
 from functools import cache
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -10,10 +11,10 @@ from threading import Lock
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, HttpUrl, TypeAdapter, ValidationError
+from urllib.parse import urlsplit
 
 from . import auth, storage
-from .engine import CATALOG
+from .supplier_sources import Product, PublicTransport, Source, managed_catalog, parse_offers, refresh_sources, save_source
 
 router = APIRouter(prefix="/api/equipment", tags=["Catalogue matériel"])
 _lock = Lock()
@@ -25,19 +26,17 @@ def book():
     return json.loads((Path(__file__).parent / "equipment/catalog.json").read_text(encoding="utf-8"))
 
 
-class Offer(BaseModel):
-    symbol: str = Field(max_length=48)
-    manufacturer: str = Field(min_length=1, max_length=100)
-    reference: str = Field(min_length=1, max_length=100)
-    label: str = Field(min_length=1, max_length=160)
-    url: HttpUrl
-    unit_ht_xof: int = Field(strict=True, ge=0, le=1_000_000_000)
-    price_date: date
-
-
-def cached():
+def base_catalog():
     try:
-        return json.loads((storage.data_dir() / "equipment-catalog.json").read_text(encoding="utf-8"))
+        data = json.loads((storage.data_dir() / "equipment-catalog.json").read_text(encoding="utf-8"))
+        feed = os.getenv("CFA_SUPPLIER_FEED_URL", "").strip()
+        current_key = sha256(feed.encode()).hexdigest()
+        if not feed or data.get("feed_key", current_key) != current_key:
+            entries = {(p["symbol"],p["manufacturer"],p["reference"]):p for p in data["products"]}
+            # Keep technical metadata when an installation replaces or removes its price feed.
+            data["products"] = [{**p, **{k:v for k,v in entries.get((p["symbol"],p["manufacturer"],p["reference"]),{}).items()
+                                       if k in ("technical_description","verified_at")}} for p in book()["products"]]
+        return data
     except (FileNotFoundError, ValueError):
         return {"products": book()["products"], "updated_at": None, "messages": []}
 
@@ -53,8 +52,8 @@ def fetch(client, url):
     return bytes(content)
 
 
-def refresh_catalog(client):
-    previous = cached()
+def refresh_base(client, technical_client, download):
+    previous = base_catalog()
     products = {(p["symbol"], p["manufacturer"], p["reference"]): dict(p) for p in previous["products"]}
     messages, verified = [], 0
     for product in book()["products"]:
@@ -63,40 +62,39 @@ def refresh_catalog(client):
         if page := product.get("device_page"):
             url = "https://raw.githubusercontent.com/Koenkk/zigbee2mqtt.io/master/docs/devices/" + page + ".md"
             try:
-                doc = fetch(client, url).decode("utf-8")
+                doc = fetch(technical_client, url).decode("utf-8")
                 description = re.search(r"^\|\s*Description\s*\|\s*([^|\n]{1,240})\s*\|", doc, re.M | re.I)
                 if not description or product["reference"] not in doc[:3000]:
                     raise ValueError("Référence différente.")
                 entry.update(technical_description=description.group(1).strip(), verified_at=date.today().isoformat())
                 verified += 1
-            except (httpx.HTTPError, ValueError):
+            except (httpx.HTTPError, OSError, ValueError):
                 messages.append(f"Fiche indisponible · {product['reference']}")
     offers_read = False
     if feed := os.getenv("CFA_SUPPLIER_FEED_URL", "").strip():
         try:
             if not feed.startswith("https://"):
                 raise ValueError("HTTPS requis.")
-            payload = json.loads(fetch(client, feed))
-            if payload["currency"] != "XOF" or payload["market"] != "BF" or len(payload["products"])>500:
-                raise ValueError("Devise ou marché invalide.")
-            offers = TypeAdapter(list[Offer]).validate_python(payload["products"])
-            if any(p.symbol not in CATALOG or p.price_date > date.today() for p in offers):
-                raise ValueError("Référence ou date invalide.")
+            offers = parse_offers(download(client, feed))
             # A valid supplier feed is a snapshot. Withdrawn offers expire.
-            products = {key: {k:v for k,v in p.items() if k not in ("unit_ht_xof","price_date")}
-                        for key,p in products.items() if any(key == (base["symbol"],base["manufacturer"],base["reference"]) for base in book()["products"])}
+            curated = {}
+            for original in book()["products"]:
+                key = (original["symbol"], original["manufacturer"], original["reference"])
+                technical = {k:v for k,v in products[key].items() if k in ("technical_description","verified_at")}
+                curated[key] = {**original, **technical}
+            products = curated
             for p in offers:
-                key = (p.symbol,p.manufacturer,p.reference)
-                products[key] = {**products.get(key, {}), **p.model_dump(mode="json")}
+                key = (p["symbol"],p["manufacturer"],p["reference"])
+                products[key] = {**products.get(key, {}), **p}
             offers_read = True
             messages.append(f"{len(offers)} tarifs fournisseur HT en FCFA reçus.")
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, ValidationError):
+        except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
             messages.append("Flux tarifaire indisponible ou invalide. Derniers tarifs conservés.")
     else:
-        messages.append("Prix locaux à saisir ou à importer depuis le flux fournisseur de l’installation.")
+        messages.append("Les fiches fabricant sans tarif utilisent le budget indicatif de leur famille.")
     if not verified and not offers_read:
         return {**previous, "messages": messages}
-    result = {"products": list(products.values()), "updated_at": datetime.now(timezone.utc).isoformat(),
+    result = {"feed_key": sha256((feed or "").encode()).hexdigest(), "products": list(products.values()), "updated_at": datetime.now(timezone.utc).isoformat(),
               "messages": [f"{verified} fiches techniques actualisées.", *messages]}
     folder = storage.data_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -106,18 +104,106 @@ def refresh_catalog(client):
     return result
 
 
+def cached(base=None):
+    base = base if base is not None else base_catalog()
+    sources, managed = managed_catalog()
+    identity = lambda p: (p["symbol"], p["manufacturer"], p["reference"])
+    priced = {identity(p) for p in managed}
+    products = []
+    for p in base["products"]:
+        if p.get("unit_ht_xof") is not None:
+            products.append({**p, "source_id": "environment", "source_name": "Fournisseur de l’installation", "basis": "supplier"})
+        elif identity(p) not in priced:
+            products.append({**p, "source_id": "manufacturer", "source_name": "Fiche fabricant", "basis": "allowance"})
+    if feed := os.getenv("CFA_SUPPLIER_FEED_URL", "").strip():
+        sources.append(dict(id="environment", name="Flux de l’installation", url="https://"+(urlsplit(feed).hostname or ""),
+                            enabled=True, managed=False, updated_at=base["updated_at"]))
+    dates = [s["updated_at"] for s in sources if s.get("updated_at")]
+    if base["updated_at"]:
+        dates.append(base["updated_at"])
+    return {"messages": base["messages"], "products": products + managed, "sources": sources, "updated_at": max(dates, default=None)}
+
+
+def refresh_catalog(client, technical_client=None):
+    technical_client = technical_client or client
+    def download(feed_client, url):
+        # This public file host can also use the installation's normal HTTPS proxy.
+        destination = urlsplit(url)
+        if destination.scheme == "https" and destination.netloc == "raw.githubusercontent.com":
+            return fetch(technical_client, url)
+        return fetch(feed_client, url)
+    base = refresh_base(client, technical_client, download)
+    messages = refresh_sources(client, download)
+    return cached({**base, "messages": base["messages"] + messages})
+
+
+def view_catalog(user, result=None):
+    result = cached() if result is None else result
+    if user["role"] != "admin":
+        for source in result["sources"]:
+            source["url"] = "https://"+(urlsplit(source["url"]).hostname or "")
+    return result
+
+
 @router.get("/catalog")
 def get_catalog(request: Request):
-    auth.require_user(request)
-    return cached()
+    return view_catalog(auth.require_user(request))
 
 
 @router.post("/catalog/refresh")
 def refresh(request: Request):
-    auth.require_mutation(request)
-    with _lock:
+    user = auth.require_mutation(request)
+    with _lock, httpx.Client(timeout=6, follow_redirects=False) as technical_client, httpx.Client(
+        timeout=6, transport=PublicTransport(limits=httpx.Limits(max_keepalive_connections=0)), trust_env=False, follow_redirects=False
+    ) as client:
         current = cached()
-        if current["updated_at"] and datetime.now(timezone.utc)-datetime.fromisoformat(current["updated_at"]) < timedelta(minutes=5):
-            return current
-        with httpx.Client(timeout=6, follow_redirects=False) as client:
-            return refresh_catalog(client)
+        timestamps = [base_catalog()["updated_at"], *(s["updated_at"] for s in current["sources"] if s["enabled"])]
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
+        if all(t and datetime.fromisoformat(t)>cutoff for t in timestamps) and not any(s.get("last_error") for s in current["sources"] if s["enabled"]):
+            current["messages"] = ["Les fiches et tarifs ont été actualisés il y a moins de cinq minutes."]
+            return view_catalog(user, current)
+        return view_catalog(user, refresh_catalog(client, technical_client))
+
+
+@router.post("/catalog/products", status_code=201)
+def add_product(value: Product, request: Request):
+    user = auth.require_mutation(request)
+    with storage.connect() as db:
+        result = db.execute("INSERT OR IGNORE INTO manual_products(symbol,manufacturer,reference,product) VALUES(?,?,?,?)",
+                            (value.symbol, value.manufacturer, value.reference, value.model_dump_json()))
+        if not result.rowcount:
+            raise HTTPException(409, "Cette référence existe déjà. Utilisez « Saisir un prix atelier » pour la mettre à jour.")
+    return view_catalog(user)
+
+
+@router.put("/catalog/products")
+def set_product(value: Product, request: Request):
+    user = auth.require_mutation(request)
+    with storage.connect() as db:
+        db.execute("""INSERT INTO manual_products(symbol,manufacturer,reference,product) VALUES(?,?,?,?)
+                   ON CONFLICT(symbol,manufacturer,reference) DO UPDATE SET product=excluded.product""",
+                   (value.symbol, value.manufacturer, value.reference, value.model_dump_json()))
+    return view_catalog(user)
+
+
+@router.post("/sources", status_code=201)
+def add_source(value: Source, request: Request):
+    user = auth.require_mutation(request, admin=True)
+    save_source(value)
+    return view_catalog(user)
+
+
+@router.put("/sources/{source_id}")
+def update_source(source_id: str, value: Source, request: Request):
+    user = auth.require_mutation(request, admin=True)
+    save_source(value, source_id)
+    return view_catalog(user)
+
+
+@router.delete("/sources/{source_id}")
+def remove_source(source_id: str, request: Request):
+    user = auth.require_mutation(request, admin=True)
+    with storage.connect() as db:
+        if not db.execute("DELETE FROM supplier_sources WHERE id=?", (source_id,)).rowcount:
+            raise HTTPException(404, "Source introuvable.")
+    return view_catalog(user)

@@ -86,10 +86,10 @@ All geometric arrays are XYZ; device positions are `{x,y,z}`. Units are metres, 
 
 ## Engineering behavior and limits
 
-- Nine lot generators and 29 provisional symbols. Regeneration replaces automatic equipment in selected lots and preserves manual placements. Geometry changes invalidate old cable estimates.
+- Equipment generation replaces automatic equipment in the selected lots and preserves manual placements. Generation and explicit wiring requests calculate lengths on calibrated levels.
 - Room-aware office outlets, indicative AP/detector grids, cameras and PIR, controlled-door equipment, speakers, GTB and AV devices. Room ceiling heights are respected.
 - Shapely polygonization and sampled wall-clipped camera/PIR visibility. Complex partitions and equipment performance require review.
-- NetworkX routing over drawn cable trays with connected same-height intersections. Different-height crossings remain separate without a connecting riser. Takeoffs include device/rack vertical drops and service loop. Missing paths remain unresolved; wall-centreline penetrations are flagged.
+- NetworkX routes over drawn or proposed trays at connected XYZ intersections. Device-to-rack runs include vertical drops and the service loop. A per-device override stores the target and intermediate XYZ points. Optional wired lighting runs use a switch or dimmer in the same room. Disconnected paths and wall crossings are reported.
 - PDF pages retain a raster background. Simple vector pages also yield candidate line, rectangle and quadrilateral segments. Dense drawings and scans can be traced manually or with the opt-in visual floor trace. Calibration and geometry review precede equipment generation.
 - DXF `$INSUNITS` conversion, selected layers and flattened LINE/POLYLINE/LWPOLYLINE/ARC/CIRCLE candidates. Unknown units require calibration. Native INSERT expansion and semantic door/window recognition remain future work.
 - Optional DWG input via a locally installed ODA converter, bounded by a 90-second conversion timeout. The executable and its system dependencies are not bundled. No real DWG conversion was verified during this iteration.

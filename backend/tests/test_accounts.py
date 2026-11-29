@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 import fitz
+import httpx
 import pytest
 
 from backend import auth, storage
@@ -57,6 +58,58 @@ def member(admin):
         assert response.status_code == 200, response.text
         browser.headers["X-CSRF-Token"] = response.json()["csrf_token"]
         yield browser, value["user"]
+
+
+def test_catalog_prices_sources_and_project_snapshots(admin, member, monkeypatch):
+    from backend.equipment_catalog import book, refresh_catalog
+    from backend.estimate import project_estimate
+    from backend.report_tables import quote_pages, standalone
+    from backend.schema import validate_scene
+
+    engineer, _ = member
+    monkeypatch.delenv("CFA_SUPPLIER_FEED_URL", raising=False)
+    path = "/api/equipment"
+    local = dict(manufacturer="Atelier", reference="ACC-1", label="Boîte de dérivation", symbol="ACCESSORY",
+                 price_date="2026-01-15", unit_ht_xof=3500)
+    assert engineer.post(path+"/catalog/products", json=local).status_code == 201
+    assert engineer.post(path+"/catalog/products", json=local).status_code == 409
+    src = {"name":"Fournisseur A", "url":"https://fournisseur-a.example/tarifs", "enabled": True}
+    assert engineer.post(path+"/sources", json=src).status_code==403
+    assert admin.post(path+"/sources",json={**src,"url":"http://fournisseur.example"}).status_code==422
+    created = admin.post(path+"/sources",json=src)
+    assert created.status_code==201
+    first = created.json()["sources"][0]["id"]
+    assert admin.post(path+"/sources",json=src).status_code==409
+    second = {**src,"name":"Fournisseur B","url":"https://fournisseur-b.example/tarifs"}
+    assert admin.post(path+"/sources",json=second).status_code==201
+    prices = {"fournisseur-a.example":4100, "fournisseur-b.example":4200}
+    def feed(request):
+        supplier = request.url.host
+        if supplier not in prices or prices[supplier] is None:
+            return httpx.Response(503)
+        offers = [dict(local, unit_ht_xof=prices[supplier],url="https://"+supplier+"/fiche")] if prices[supplier] else []
+        return httpx.Response(200,json={"market":"BF","currency":"XOF","products":offers})
+    def offered(data):
+        return sorted(p["unit_ht_xof"] for p in data["products"] if p["reference"]=="ACC-1")
+    with httpx.Client(transport=httpx.MockTransport(feed)) as client:
+        assert offered(refresh_catalog(client))==[3500,4100,4200]
+        prices["fournisseur-b.example"]=None
+        prices["fournisseur-a.example"]=0
+        actual=refresh_catalog(client)
+        assert offered(actual)==[3500,4200]
+        assert any(s.get("last_error") for s in actual["sources"])
+    scene=demo()
+    scene["estimate"]={**book()["defaults"],"items":{},"extras":[dict(id="a",label=local["label"],reference="Atelier · ACC-1",
+        qty=3,unit_xof=3500,minutes=0,basis="manual",source="",source_id="manual",source_name="Catalogue atelier",price_date=local["price_date"])]}
+    saved=validate_scene(scene)
+    assert engineer.put(path+"/catalog/products",json={**local,"unit_ht_xof":3900}).status_code==200
+    assert project_estimate(saved)["extras"][0]["material"]==10500
+    with fitz.open(stream=standalone(saved,quote_pages),filetype="pdf") as pdf:
+        assert "Boîte de dérivation" in "".join(page.get_text() for page in pdf)
+    disabled=admin.put(path+"/sources/"+first,json={**src,"enabled":False})
+    assert disabled.status_code==200 and not next(s for s in disabled.json()["sources"] if s["id"]==first)["enabled"]
+    assert admin.delete(path+"/sources/"+first).status_code==200
+    assert admin.delete(path+"/sources/"+first).status_code==404
 
 
 def test_anonymous_has_no_access_and_cannot_bootstrap(database):

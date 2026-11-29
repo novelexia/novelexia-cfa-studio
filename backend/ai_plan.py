@@ -181,15 +181,16 @@ def review_context(scene: dict[str, Any], level_id: str, question: str) -> dict[
 
 _OCCUPIED = {"OFFICE", "MEETING", "HALL", "CORRIDOR"}
 _ALL_ROOMS = set(get_args(RoomType)) - {"UNASSIGNED"}
+_INDOOR = _ALL_ROOMS - {"BALCONY", "TERRACE"}
 ADDITION_ROOMS = {
-    "RJ45": {"OFFICE", "MEETING"}, "AP": _OCCUPIED, "SMOKE": _ALL_ROOMS,
-    "DOME": {"HALL", "CORRIDOR", "TECH"}, "PIR": _ALL_ROOMS - {"CORRIDOR"},
+    "RJ45": {"OFFICE", "MEETING"}, "AP": _OCCUPIED, "SMOKE": _INDOOR,
+    "DOME": {"HALL", "CORRIDOR", "TECH"}, "PIR": _INDOOR - {"CORRIDOR"},
     "SPEAKER": _OCCUPIED, "KNX": _OCCUPIED, "LIGHT": _ALL_ROOMS,
     "SWITCH": _ALL_ROOMS, "DIMMER": _ALL_ROOMS,
 }
 COVERAGE_ROOMS = {
-    "VDI": _OCCUPIED, "SSI": _ALL_ROOMS, "CCTV": {"HALL", "CORRIDOR", "TECH"},
-    "INTRUSION": _ALL_ROOMS - {"CORRIDOR"}, "SONO": _OCCUPIED, "GTB": _OCCUPIED,
+    "VDI": _OCCUPIED, "SSI": _INDOOR, "CCTV": {"HALL", "CORRIDOR", "TECH"},
+    "INTRUSION": _INDOOR - {"CORRIDOR"}, "SONO": _OCCUPIED, "GTB": _OCCUPIED,
 }
 COVERAGE_CODES = {"AP", "SMOKE", "HEAT", "DOME", "BULLET", "PTZ", "PIR", "SPEAKER", "WALLSPK", "KNX"}
 WALL_MOUNTED = {"RJ45", "THERMO", "SCREEN", "KEYPAD", "SIREN", "SOUNDER", "WALLSPK", "ACTUATOR", "CONTROLLER", "SWITCH", "DIMMER"}
@@ -219,10 +220,10 @@ def _coverage_geometry(device: dict[str, Any], walls):
     return Point(p["x"], p["y"]).buffer(radius, quad_segs=24)
 
 
-def measure(scene: dict[str, Any], level_id: str, lots: list[str]) -> dict[str, Any]:
+def measure(scene: dict[str, Any], level_id: str, lots: list[str], *, propose_wiring=False) -> dict[str, Any]:
     """Recompute estimates, with per-room coverage retained for the quality gate."""
     level = getlevel(scene, level_id)
-    route(scene, level_id)
+    route(scene, level_id, propose=propose_wiring)
     devices, rooms, walls = level["devices"], level["architecture"]["rooms"], wall_lines(level)
     shapes: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for device in devices:
@@ -299,7 +300,7 @@ def prepare_plan(scene: dict[str, Any], level_id: str, lots: list[str], objectiv
     level = getlevel(baseline, level_id)
     _bound_work(level)
     before = measure(copy.deepcopy(original), level_id, lots)
-    baseline_metrics = measure(baseline, level_id, lots)
+    baseline_metrics = measure(baseline, level_id, lots, propose_wiring=True)
     rooms = {f"room_{index + 1}": room["id"] for index, room in enumerate(level["architecture"]["rooms"])}
     room_refs = {value: key for key, value in rooms.items()}
     devices = {f"device_{index + 1}": d["id"] for index, d in enumerate(level["devices"])}

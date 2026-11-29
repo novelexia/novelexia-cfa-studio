@@ -120,9 +120,13 @@ export function parseScene(input: unknown): Scene {
     if(estimate.lighting_cable_m!==undefined && !finite(estimate.lighting_cable_m,0,1000000)) fail('longueur de câble éclairage');
     if(estimate.lighting_cable_xof_m!==undefined && (!Number.isInteger(estimate.lighting_cable_xof_m)||!finite(estimate.lighting_cable_xof_m,0,10000000))) fail('prix du câble éclairage');
     if(!finite(estimate.design_hours,0,10000)||!finite(estimate.tax_percent,0,100)) fail('hypothèses du devis');
-    for(const [code,value] of Object.entries(record(estimate.items,'postes du devis'))){
+    const prices=Object.entries(record(estimate.items,'postes du devis'));
+    if(prices.some(([code])=>!own(CATALOG,code))) fail('famille de prix');
+    const extras=entities(estimate.extras??[],500,'postes supplémentaires');
+    for(const row of extras) if(!text(row.label,1,160)||!Number.isInteger(row.qty)||!finite(row.qty,1,100000))fail('désignation ou quantité supplémentaire');
+    for(const value of [...prices.map(([,value])=>value),...extras]){
       const row=record(value,'ligne du devis');
-      if(!own(CATALOG,code)||!finite(row.unit_xof,0,1000000000)||!Number.isInteger(row.unit_xof)||!finite(row.minutes,0,10000)||
+      if((row.source_id!==undefined&&!text(row.source_id,0,96))||(row.source_name!==undefined&&!text(row.source_name,0,100))||!finite(row.unit_xof,0,1000000000)||!Number.isInteger(row.unit_xof)||!finite(row.minutes,0,10000)||
         !text(row.reference,0,200)||!text(row.source,0,500)||!text(row.price_date,0,10)||!['allowance','manual','supplier'].includes(String(row.basis))) fail('référence ou prix du devis');
     }
   }
@@ -139,9 +143,14 @@ export function parseScene(input: unknown): Scene {
     if (level.ai_profile !== undefined && !knownProfile(level.ai_profile)) fail('profil de dessin');
     if (level.ai_note !== undefined && (typeof level.ai_note !== 'string' || [...level.ai_note].length > 1000)) fail('note du niveau');
     if (level.lighting_control !== undefined && !['switch','dimmer'].includes(String(level.lighting_control))) fail('commande d’éclairage');
-    if (level.scale_hint != null) {
-      const hint = record(level.scale_hint, 'cote suggérée');
-      if (!point(hint.start) || !point(hint.end) || !finite(hint.metres, Number.MIN_VALUE, 10000) || !text(hint.label, 1, 120)) fail('cote suggérée');
+    if (level.wired_lighting !== undefined && typeof level.wired_lighting !== 'boolean') fail('commande filaire');
+    if (level.wiring_active !== undefined && typeof level.wiring_active !== 'boolean') fail('mode de câblage');
+    for (const reference of [level.scale_hint, level.calibration_reference]) {
+      if (reference == null) continue;
+      const hint = record(reference, 'cote de référence');
+      if (!point(hint.start) || !point(hint.end) || !finite(hint.metres, Number.MIN_VALUE, 10000) || !text(hint.label, 1, 120)) return fail('cote suggérée');
+      if(reference===level.calibration_reference && (!level.calibrated ||
+        Math.abs(Math.hypot(hint.end[0]-hint.start[0],hint.end[1]-hint.start[1])-hint.metres)>Math.max(1,hint.metres)*1e-5)) fail('longueur de la cote de référence');
     }
     const architecture = record(level.architecture, 'architecture');
     const walls = entities(architecture.walls, 5000, 'de murs');
@@ -175,10 +184,12 @@ export function parseScene(input: unknown): Scene {
     }
     let traySegments = 0;
     for (const tray of trays) {
+      if (tray.generated !== undefined && typeof tray.generated !== 'boolean') fail('origine du chemin');
       if (!finite(tray.width_mm, 1, 5000)) fail('largeur de chemin de câbles');
       traySegments += points(tray.points, 2, 500, 'points de chemin de câbles').length - 1;
     }
     if (traySegments > 1000) fail('limite de 1 000 segments de chemin de câbles');
+    const controls = new Set(devices.filter(d=>d.symbol_code==='SWITCH'||d.symbol_code==='DIMMER').map(d=>d.id));
     const racks = new Set(devices.filter(device => device.symbol_code === 'RACK').map(device => device.id));
     for (const device of devices) {
       if (typeof device.symbol_code !== 'string' || !own(CATALOG, device.symbol_code)
@@ -196,16 +207,28 @@ export function parseScene(input: unknown): Scene {
       if (coverage.fov_deg !== undefined && !finite(coverage.fov_deg, Number.MIN_VALUE, 360)) fail('angle de vue');
       if (coverage.dispersion_deg !== undefined && (!finite(coverage.dispersion_deg, Number.MIN_VALUE, 170) || coverage.dispersion_deg === 170)) fail('dispersion');
       const cable = record(device.cable, 'liaison');
+      const light=level.wired_lighting && device.symbol_code==='LIGHT';
+      if (cable.target_control!=null && (!light || !controls.has(cable.target_control) || cable.target_rack!==null)) fail('commande d’éclairage');
       if (!text(cable.type, 0, 160) || !nullableId(cable.target_rack)
         || (cable.target_rack !== null && (!racks.has(cable.target_rack) || cable.target_rack === device.id))
         || !(cable.calc_length_m === null || finite(cable.calc_length_m, 0, 10_000_000))
         || typeof cable.status !== 'string' || !['unrouted', 'estimated', 'review_penetration', 'not_applicable'].includes(cable.status)) fail('destination, longueur ou état de liaison');
+      if (cable.override != null) {
+        const path = record(cable.override,'tracé personnalisé');
+        if (!cable.type || device.symbol_code === 'RACK' || !(light?controls:racks).has(path.target_id)) fail('baie du tracé personnalisé');
+        points(path.via,0,1998,'points du tracé personnalisé');
+      }
       const route = points(cable.route, 0, 2000, 'tracé de liaison');
       if (['estimated', 'review_penetration'].includes(cable.status as string)
-        && (cable.target_rack === null || cable.calc_length_m === null || !route.length)) fail('liaison calculée incomplète');
+        && ((cable.target_rack === null && cable.target_control==null) || cable.calc_length_m === null || !route.length)) fail('liaison calculée incomplète');
       if (['unrouted', 'not_applicable'].includes(cable.status as string)
-        && (cable.target_rack !== null || cable.calc_length_m !== null || route.length !== 0)) fail('liaison non calculée incohérente');
+        && (cable.target_rack !== null || cable.target_control!=null || cable.calc_length_m !== null || route.length !== 0)) fail('liaison non calculée incohérente');
     }
   }
-  return input as Scene;
+  const result=input as Scene;
+  // Older projects could contain a metric takeoff calculated before the PDF scale was confirmed.
+  const stale=(level:Scene['levels'][number])=>!level.calibrated && level.devices.some(d=>d.cable.calc_length_m!==null);
+  if(!result.levels.some(stale))return result;
+  return {...result,levels:result.levels.map(level=>stale(level)?{...level,wiring_active:true,
+    devices:level.devices.map(d=>d.cable.calc_length_m===null?d:{...d,cable:{...d.cable,calc_length_m:null,target_rack:null,target_control:null,route:[],status:'unrouted'}})}:level)};
 }

@@ -10,9 +10,13 @@ export default defineConfig({
     viewport: {width: 1440, height: 820},
     launchOptions: {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH},
   },
-  webServer: {
+  webServer: [{
     command: 'npm run dev -- --port 4194 --strictPort',
     url: origin,
     env: {VITE_VISUAL_PREVIEW: '0'},
-  },
+  }, {
+    command: 'npm run dev -- --port 4195 --strictPort',
+    url: 'http://127.0.0.1:4195',
+    env: {VITE_VISUAL_PREVIEW:'1'},
+  }],
 });

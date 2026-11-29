@@ -102,10 +102,10 @@ export async function previewPdf(scene:Scene,format:Format,overlay:boolean):Prom
     for(const key of Object.keys(LOTS) as Lot[])if(level.devices.some(d=>d.lot===key))plan(level,key);
   }
   if(format==='quote'){
-    const rows:(string|number)[][]=quote.rows.map(r=>[r.label,r.reference||'À spécifier',r.qty,francs(r.unit_xof),francs(r.material),francs(r.labour),basisLabels[r.basis]+' '+r.price_date]);
+    const rows:(string|number)[][]=[...quote.rows,...quote.extras].map(r=>[r.label,r.reference||'À spécifier',r.qty,francs(r.unit_xof),francs(r.material),francs(r.labour),[basisLabels[r.basis],r.source_name,r.price_date].filter(Boolean).join(' · ')]);
     rows.push(['Fournitures équipements','','','',francs(quote.supplies),'',''],
       ['Câbles CFA',quote.cableMetres.toFixed(1)+' m','',francs(settings.cable_xof_m),francs(quote.routedCable),'',''],
-      ['Câble éclairage · '+settings.lighting_cable_m+' m',settings.lighting_cable_m?'Métré saisi':'À métrer si éclairage prévu','',francs(settings.lighting_cable_xof_m),francs(quote.lightingCable),'',''],
+      ['Câble éclairage · '+quote.lightingMetres.toFixed(2)+' m','Commandes calculées + '+settings.lighting_cable_m+' m saisis','',francs(settings.lighting_cable_xof_m),francs(quote.lightingCable),'',''],
       ['Pose équipements',francs(settings.labour_xof_hour)+' FCFA/h','','','',francs(quote.labour),''],
       ['Étude et plans d’installation',settings.design_hours+' h × '+francs(settings.design_xof_hour)+' FCFA/h','','','',francs(quote.design),''],
       ['Total HT','','','',francs(quote.subtotal),'','FCFA'],['TVA · '+settings.tax_percent+' %','','','',francs(quote.tax),'','FCFA'],

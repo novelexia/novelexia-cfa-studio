@@ -137,6 +137,7 @@ def wall_lines(level):
 
 def invalidate_routes(level):
     for device in level["devices"]:
+        device["cable"].pop("target_control", None)
         device["cable"].update(route=[], calc_length_m=None, target_rack=None, status="unrouted")
 
 
@@ -240,7 +241,7 @@ def generate(scene, level_id, requested_lots):
             if occupied:
                 for a, b in grid(polygon, 2 * rules["ap_radius"] ** 2, rules["ap_radius"]):
                     put("AP", a, b, r=r)["coverage"]["range_m"] = rules["ap_radius"]
-        if "SSI" in lots:
+        if "SSI" in lots and kind not in ("BALCONY", "TERRACE"):
             for a, b in grid(polygon, rules["smoke_area"], rules["smoke_radius"]):
                 put("SMOKE", a, b, r=r)["coverage"]["range_m"] = rules["smoke_radius"]
             if kind in ("CORRIDOR", "HALL"):
@@ -252,7 +253,7 @@ def generate(scene, level_id, requested_lots):
             angle = math.degrees(math.atan2(y - b, x - a))
             if "CCTV" in lots and kind in ("HALL", "CORRIDOR", "TECH"):
                 put("DOME", a, b, angle, r)
-            if "INTRUSION" in lots and kind != "CORRIDOR":
+            if "INTRUSION" in lots and kind not in ("CORRIDOR", "BALCONY", "TERRACE"):
                 put("PIR", a, b, angle, r)
                 if kind == "HALL":
                     put("KEYPAD", x, y, r=r)
@@ -335,35 +336,44 @@ def _tray_graph(level):
     """Node intersections only where their interpolated elevations coincide."""
     segments = [(tuple(a), tuple(b)) for tray in level["cable_trays"]
                 for a, b in zip(tray["points"], tray["points"][1:]) if math.dist(a, b) > 1e-7]
-    splits = {i: {0.0, 1.0} for i in range(len(segments))}
-    lines = [LineString([a[:2], b[:2]]) for a, b in segments]
-    for i, line in enumerate(lines):
-        for j in range(i + 1, len(lines)):
-            other = lines[j]
-            hit = line.intersection(other)
-            if hit.is_empty:
+    splits = [{0.0, 1.0} for _ in segments]
+    vectors = [tuple(y-x for x, y in zip(a, b)) for a, b in segments]
+    def dot(u, v):
+        return sum(a*b for a, b in zip(u, v))
+    for i, (a, b) in enumerate(segments):
+        u = vectors[i]
+        for j in range(i+1, len(segments)):
+            c, d = segments[j]
+            if any(max(a[k], b[k])+1e-6 < min(c[k], d[k]) or max(c[k], d[k])+1e-6 < min(a[k], b[k]) for k in range(3)):
                 continue
-            hit_points = []
-            if hit.geom_type == "Point":
-                hit_points = [hit]
-            elif hit.geom_type == "MultiPoint":
-                hit_points = list(hit.geoms)
-            elif hit.geom_type == "LineString":
-                hit_points = [Point(hit.coords[0]), Point(hit.coords[-1])]
-            for point in hit_points:
-                ti = line.project(point, normalized=True) if line.length else 0
-                tj = other.project(point, normalized=True) if other.length else 0
-                pi, pj = _segment_point(*segments[i], ti), _segment_point(*segments[j], tj)
-                if math.dist(pi, pj) < 1e-4:
+            v = vectors[j]
+            w = tuple(x-y for x,y in zip(a,c))
+            uu, vv, uv, uw, vw = dot(u,u), dot(v,v), dot(u,v), dot(u,w), dot(v,w)
+            determinant = uu*vv-uv*uv
+            pairs = [(0, vw/vv), (1, (vw+uv)/vv), (-uw/uu, 0), ((uv-uw)/uu, 1)]
+            if abs(determinant)>1e-12*uu*vv:
+                pairs.append(((uv*vw-vv*uw)/determinant, (uu*vw-uv*uw)/determinant))
+            for ti,tj in pairs:
+                if min(ti,tj)<-1e-7 or max(ti,tj)>1+1e-7:
+                    continue
+                ti,tj = max(0,min(ti,1)), max(0,min(tj,1))
+                if math.dist(_segment_point(a,b,ti), _segment_point(c,d,tj)) < 1e-5:
                     splits[i].add(ti)
                     splits[j].add(tj)
     anchors = {}
     for device in level["devices"]:
-        location = Point(device["position"]["x"], device["position"]["y"])
-        index = min(range(len(lines)), key=lambda i: lines[i].distance(location))
-        t = lines[index].project(location, normalized=True) if lines[index].length else 0
-        splits[index].add(t)
-        anchors[device["id"]] = _segment_point(*segments[index], t)
+        origin = tuple(device["position"][k] for k in ("x","y","z"))
+        best_cost = math.inf
+        for i, (a, b) in enumerate(segments):
+            v = vectors[i]
+            direction = v if math.hypot(*v[:2])<1e-7 else v[:2]
+            t = max(0, min(1, dot(tuple(x-y for x,y in zip(origin,a)),direction)/dot(direction,direction)))
+            p = _segment_point(a,b,t)
+            cost = sum(abs(x-y) for x,y in zip(origin,p))
+            if cost < best_cost-1e-7:
+                index, fraction, anchor, best_cost = i, t, p, cost
+        splits[index].add(fraction)
+        anchors[device["id"]] = anchor
     graph = nx.Graph()
     for index, (a, b) in enumerate(segments):
         vertices = [_segment_point(a, b, t) for t in sorted(splits[index])]
@@ -374,52 +384,134 @@ def _tray_graph(level):
     return graph, anchors
 
 
-def route(scene, level_id):
+def _lighting_run(level, device):
+    return level.get("wired_lighting") and device["symbol_code"] == "LIGHT"
+
+
+def _suggest_infrastructure(level):
+    endpoints = [d for d in level["devices"] if d["cable"]["type"] and d["symbol_code"] != "RACK" and not _lighting_run(level, d)]
+    if not endpoints:
+        return
+    rooms = level["architecture"]["rooms"]
+    corridor = next((r for r in rooms if r["type"] == "CORRIDOR"), None)
+    rack = next((d for d in level["devices"] if d["symbol_code"] == "RACK"), None)
+    if not rack:
+        room = next((r for r in rooms if r["type"] == "TECH"), None) or corridor or next(iter(rooms), None)
+        x, y = poly(room).representative_point().coords[0] if room else (endpoints[0]["position"]["x"], endpoints[0]["position"]["y"])
+        rack = add(level, "RACK", x, y, generated=True, room_id=room["id"] if room else None)
+    if level["cable_trays"]:
+        return
+    positions = [(d["position"]["x"], d["position"]["y"]) for d in level["devices"]
+                 if (d["cable"]["type"] and not _lighting_run(level, d)) or d["symbol_code"] == "RACK"]
+    footprint = corridor["polygon"] if corridor else positions
+    def span(axis):
+        values = [p[axis] for p in footprint]
+        return max(values) - min(values)
+    axis = 0 if span(0) >= span(1) else 1
+    anchor = poly(corridor).representative_point().coords[0] if corridor else (rack["position"]["x"], rack["position"]["y"])
+    along = [p[axis] for p in positions]
+    start, end = min(along), max(along)
+    z = level["elevation_z"] + level["default_ceiling_height"] - .05
+    points = [p3(v, anchor[1], z) if axis == 0 else p3(anchor[0], v, z) for v in (start, max(end, start + .25))]
+    level["cable_trays"].append(dict(id=uid("ct"), generated=True, width_mm=300, points=points))
+
+
+def _measure(cable, target, points, walls, reserve):
+    compact = [points[0]]
+    for p in points[1:]:
+        if math.dist(p, compact[-1]) <= 1e-7:
+            continue
+        if len(compact) >= 2:
+            a, b = compact[-2:]
+            if abs(math.dist(a, b) + math.dist(b, p) - math.dist(a, p)) < 1e-9:
+                compact.pop()
+        compact.append(p)
+    length = sum(math.dist(a, b) for a, b in zip(compact, compact[1:])) + reserve
+    penetration = any(LineString([a[:2], b[:2]]).crosses(wall)
+                      for a, b in zip(compact, compact[1:]) if tuple(a[:2]) != tuple(b[:2]) for wall in walls)
+    cable.update(target_rack=target["id"] if target["symbol_code"] == "RACK" else None,
+                 target_control=target["id"] if target["symbol_code"] in ("SWITCH", "DIMMER") else None, calc_length_m=round(length, 2), route=[p3(*p) for p in compact],
+                 status="review_penetration" if penetration else "estimated")
+
+
+def route(scene, level_id, *, propose=False):
     level = getlevel(scene, level_id)
+    if not level["calibrated"]:
+        raise ValueError("Calibrez le niveau avec une distance connue avant de calculer le câblage.")
+    command_cable = "Commande d’éclairage filaire"
+    for d in level["devices"]:
+        cable = d["cable"]
+        if _lighting_run(level, d):
+            cable["type"] = cable["type"] or command_cable
+        elif d["symbol_code"] == "LIGHT" and (cable.get("target_control") or cable["type"] == command_cable):
+            cable["type"] = ""
+            cable.pop("override", None)
+    if propose:
+        _suggest_infrastructure(level)
+    level["wiring_active"] = True
     invalidate_routes(level)
     racks = [d for d in level["devices"] if d["symbol_code"] == "RACK"]
     trays = [t for t in level["cable_trays"] if any(math.dist(a, b) > 1e-7 for a, b in zip(t["points"], t["points"][1:]))]
+    walls = wall_lines(level)
+    reserve = scene.get("rules", {}).get("service_loop", DEFAULT_RULES["service_loop"])
+    controls = [d for d in level["devices"] if d["symbol_code"] in ("SWITCH", "DIMMER")]
+    by_id = {d["id"]: d for d in racks + controls}
+    rooms = [(r["id"], poly(r)) for r in level["architecture"]["rooms"]] if controls else []
+    def room_of(d):
+        return d.get("room_id") or next((key for key, shape in rooms if shape.covers(Point(d["position"]["x"], d["position"]["y"]))), None)
+    def xyz(d):
+        return tuple(d["position"][key] for key in ("x", "y", "z"))
+    control_rooms = {d["id"]: room_of(d) for d in controls}
     for d in level["devices"]:
-        if not d["cable"]["type"] or d["symbol_code"] == "RACK":
-            d["cable"]["status"] = "not_applicable"
+        cable = d["cable"]
+        path = cable.get("override")
+        if not cable["type"] or d["symbol_code"] == "RACK":
+            cable["status"] = "not_applicable"
+            cable.pop("override", None)
+            continue
+        target = by_id.get(path["target_id"]) if path else None
+        light = _lighting_run(level, d)
+        if target and (target["symbol_code"] in ("SWITCH", "DIMMER") if light else target["symbol_code"] == "RACK"):
+            _measure(cable, target, [xyz(d), *path["via"], xyz(target)], walls, reserve)
+            continue
+        cable.pop("override", None)
+        if light:
+            room_id = room_of(d)
+            candidates = [c for c in controls if room_id and control_rooms[c["id"]] == room_id]
+            if candidates:
+                a = xyz(d)
+                target = min(candidates, key=lambda c: sum(abs(x-y) for x,y in zip(a, xyz(c))))
+                b = xyz(target)
+                _measure(cable, target, [a, (b[0], a[1], a[2]), (b[0], b[1], a[2]), b], walls, reserve)
     if not racks or not trays:
         return scene
     graph, anchors = _tray_graph(level)
-    walls = wall_lines(level)
-    reserve = scene.get("rules", {}).get("service_loop", DEFAULT_RULES["service_loop"])
+    sink = "rack-destinations"
+    destinations = {}
+    def drop(origin, anchor):
+        return [origin, (origin[0],origin[1],anchor[2]), (anchor[0],origin[1],anchor[2]), anchor]
+
+    for rack in racks:
+        anchor = anchors[rack["id"]]
+        cost = sum(abs(x-y) for x,y in zip(xyz(rack),anchor))
+        if anchor not in destinations or cost < graph[sink][anchor]["weight"]:
+            destinations[anchor] = rack
+            graph.add_edge(sink,anchor,weight=cost)
+    parents, _ = nx.dijkstra_predecessor_and_distance(graph, sink, weight="weight")
     for device in level["devices"]:
         cable = device["cable"]
-        if cable["status"] == "not_applicable":
+        if cable["status"] == "not_applicable" or cable.get("override") or _lighting_run(level, device):
             continue
-        p = device["position"]
-        origin, a = (p["x"], p["y"], p["z"]), anchors[device["id"]]
-        candidates = []
-        for rack in racks:
-            r = rack["position"]
-            destination, b = (r["x"], r["y"], r["z"]), anchors[rack["id"]]
-            try:
-                path = nx.shortest_path(graph, a, b, weight="weight")
-            except (nx.NetworkXNoPath, nx.NodeNotFound):
-                continue
-            points = [origin, (origin[0], origin[1], a[2]), (a[0], origin[1], a[2]),
-                      *path, (destination[0], b[1], b[2]),
-                      (destination[0], destination[1], b[2]), destination]
-            compact = [points[0]]
-            for point in points[1:]:
-                if math.dist(point, compact[-1]) > 1e-6:
-                    compact.append(point)
-            length = sum(math.dist(first, second) for first, second in zip(compact, compact[1:])) + reserve
-            candidates.append((length, rack, compact))
-        if not candidates:
+        node = anchors[device["id"]]
+        if node not in parents:
             continue
-        length, rack, points = min(candidates, key=lambda candidate: candidate[0])
-        penetration = any(
-            LineString([a[:2], b[:2]]).crosses(wall)
-            for a, b in zip(points, points[1:]) if a[:2] != b[:2] for wall in walls
-        )
-        cable.update(target_rack=rack["id"], calc_length_m=round(length, 2),
-                     route=[p3(*point) for point in points],
-                     status="review_penetration" if penetration else "estimated")
+        points = drop(xyz(device),node)
+        while parents[node][0] != sink:
+            node = parents[node][0]
+            points.append(node)
+        rack = destinations[node]
+        points.extend(reversed(drop(xyz(rack),node)))
+        _measure(cable,rack,points,walls,reserve)
     return scene
 
 

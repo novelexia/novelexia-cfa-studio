@@ -82,7 +82,7 @@ bottom right (1000,1000). Do not crop the coordinate system to the building.
 For each clearly bounded room, return a simple interior polygon in perimeter order
 with 3 to 32 vertices, without a repeated closing vertex. Return up to 40 distinct
 rooms. Transcribe the actual printed room name including its number. If absent, use an empty name.
-Classify by visible evidence, including WC, GUARD for guérite, TECH for local technique and WORKSHOP.
+Classify by visible evidence, including WC, GUARD for guérite, TECH for local technique and WORKSHOP. Distinguish BALCONY (balcon), TERRACE (terrasse) and BATHROOM (salle de bains) when identified.
 Trace up to 160 straight wall segments, leaving gaps for openings. For each recognizable door or window
 provide its two jamb endpoints along the wall. Door start is the hinge when identifiable. Looking from the hinge toward the other jamb, report the side into which the leaf swings (left or right), or unknown if unseen. Do not assign access privileges or exit status.
 Trace recognizable furniture separately from walls: for each pictured item give a short French label,

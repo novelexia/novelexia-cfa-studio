@@ -47,7 +47,7 @@ class Door(Model):
 
 
 RoomType = Literal["UNASSIGNED", "OFFICE", "CORRIDOR", "TECH", "HALL", "MEETING", "WC", "GUARD", "WORKSHOP",
-                   "LIVING", "BEDROOM", "KITCHEN", "OTHER"]
+                   "LIVING", "BEDROOM", "KITCHEN", "BALCONY", "TERRACE", "BATHROOM", "LAUNDRY", "STORAGE", "GARAGE", "STAIRS", "OTHER"]
 FurnitureType = Literal["desk", "table", "chair", "storage", "bed", "sofa", "sanitary", "other"]
 
 
@@ -94,9 +94,16 @@ class Coverage(Model):
     dispersion_deg: float = Field(default=90, gt=0, lt=170)
 
 
+class CablePath(Model):
+    target_id: Identifier
+    via: list[XYZ] = Field(default_factory=list, max_length=1998)
+
+
 class Cable(Model):
+    override: CablePath | None = None
     type: str = Field(default="", max_length=160)
     target_rack: Identifier | None = None
+    target_control: Identifier | None = None
     calc_length_m: float | None = Field(default=None, ge=0, le=10_000_000)
     route: list[XYZ] = Field(default_factory=list, max_length=2000)
     status: Literal["unrouted", "estimated", "review_penetration", "not_applicable"] = "unrouted"
@@ -123,6 +130,7 @@ class Device(Model):
 
 
 class Tray(Model):
+    generated: bool = False
     id: Identifier
     points: list[XYZ] = Field(min_length=2, max_length=500)
     width_mm: float = Field(default=300, ge=1, le=5000)
@@ -159,6 +167,9 @@ class Level(Model):
     architecture: Architecture
     devices: list[Device] = Field(default_factory=list, max_length=4000)
     cable_trays: list[Tray] = Field(default_factory=list, max_length=500)
+    wired_lighting: bool = False
+    wiring_active: bool = False
+    calibration_reference: ScaleHint | None = None
     calibrated: bool = False
     reviewed: bool = False
     source: Source | None = None
@@ -185,13 +196,31 @@ class Level(Model):
                 raise ValueError("Identifiants dupliqués dans un niveau.")
         if sum(len(t.points) - 1 for t in self.cable_trays) > 1000:
             raise ValueError("Limite de 1 000 segments de chemin par niveau.")
+        if self.calibration_reference:
+            ref = self.calibration_reference
+            if not self.calibrated or not math.isclose(math.dist(ref.start[:2], ref.end[:2]), ref.metres, rel_tol=1e-5, abs_tol=1e-5):
+                raise ValueError("La cote de référence doit correspondre à sa longueur en mètres.")
+        racks = {d.id for d in self.devices if d.symbol_code == "RACK"}
+        controls = {d.id for d in self.devices if d.symbol_code in ("SWITCH", "DIMMER")}
         for d in self.devices:
+            light = self.wired_lighting and d.symbol_code == "LIGHT"
+            if d.cable.override and (not d.cable.type or d.symbol_code == "RACK" or d.cable.override.target_id not in (controls if light else racks)):
+                raise ValueError("Destination du tracé personnalisé invalide.")
+            if d.cable.target_control and (not light or d.cable.target_control not in controls or d.cable.target_rack is not None):
+                raise ValueError("Commande d’éclairage de destination invalide.")
+            if not self.calibrated and d.cable.calc_length_m is not None:
+                self.wiring_active = True
+                d.cable.calc_length_m = d.cable.target_rack = d.cable.target_control = None
+                d.cable.route = []
+                d.cable.status = "unrouted"
             if not math.isclose(d.position.z, self.elevation_z + d.mounting_height, abs_tol=.001):
                 raise ValueError(f"Z et hauteur de pose incohérents : {d.id}")
         return self
 
 
 class QuoteLine(Model):
+    source_id: str = Field(default="", max_length=96)
+    source_name: str = Field(default="", max_length=100)
     reference: str = Field(default="", max_length=200)
     unit_xof: int = Field(ge=0, le=1_000_000_000)
     minutes: float = Field(ge=0, le=10000)
@@ -200,7 +229,22 @@ class QuoteLine(Model):
     price_date: str = Field(default="", max_length=10)
 
 
+class ExtraLine(QuoteLine):
+    id: Identifier
+    label: str = Field(min_length=1, max_length=160)
+    qty: int = Field(ge=1, le=100000)
+
+
 class Estimate(Model):
+    extras: list[ExtraLine] = Field(default_factory=list, max_length=500)
+
+    @field_validator("extras")
+    @classmethod
+    def unique_lines(cls, extras):
+        if len({line.id for line in extras}) != len(extras):
+            raise ValueError("Postes supplémentaires dupliqués.")
+        return extras
+
     labour_xof_hour: int = Field(ge=0, le=10_000_000)
     design_xof_hour: int = Field(ge=0, le=10_000_000)
     design_hours: float = Field(ge=0, le=10000)

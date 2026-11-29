@@ -10,12 +10,12 @@ from PIL import Image
 from shapely.geometry import Point
 
 from backend.architectural_lines import architecture_paths
-from backend.engine import add, demo, generate, level_blank, room
+from backend.engine import add, demo, generate, level_blank, room, route
 from backend.equipment_catalog import book, cached, refresh_catalog
 from backend.estimate import project_estimate
 from backend.exports import export_pdf, reference_image
 from backend.floor_trace import add_trace
-from backend.pdf_evidence import Label, pdf_evidence, surface_scale
+from backend.pdf_evidence import Label, pdf_evidence, room_usage, surface_scale
 from backend.schema import validate_scene
 
 
@@ -100,6 +100,67 @@ def test_quote_whole_francs_and_fees_per_project():
     scene['estimate'].update(lighting_cable_m=12.5,lighting_cable_xof_m=800)
     updated=project_estimate(validate_scene(scene))
     assert updated['lightingCable']==10000 and updated['total']==141010
+
+
+@pytest.mark.parametrize(("label", "usage"), [("Balcon 02","BALCONY"), ("Terrasse couverte","TERRACE"),
+    ("Salle de bains","BATHROOM"), ("Escalier","STAIRS"), ("Buanderie","LAUNDRY"), ("Réserve","STORAGE"), ("Garage","GARAGE")])
+def test_room_types_on_pdf_and_in_saved_scene(label, usage):
+    assert room_usage(label) == usage
+    scene = demo()
+    scene["levels"][0]["architecture"]["rooms"][0].update(name=label, type=usage)
+    assert validate_scene(scene)["levels"][0]["architecture"]["rooms"][0]["type"] == usage
+
+
+def test_editable_wiring_from_empty_infrastructure():
+    scene = demo()
+    level = level_blank()
+    scene["levels"] = [level]
+    a, b = add(level, "RJ45", 0, 0), add(level, "RJ45", 8, 0)
+    route(scene, "RDC", propose=True)
+    rack = next(d for d in level["devices"] if d["symbol_code"]=="RACK")
+    assert level["cable_trays"][0]["generated"]
+    assert a["cable"]["target_rack"] == b["cable"]["target_rack"] == rack["id"]
+    b["cable"]["override"] = dict(target_id=rack["id"], via=[[8,2,.3],[0,2,.3]])
+    route(scene, "RDC", propose=True)
+    assert b["cable"]["calc_length_m"] == 14.02
+    assert len(level["devices"])==3 and len(level["cable_trays"])==1
+    assert validate_scene(scene)["levels"][0]["devices"][1]["cable"]["override"] == b["cable"]["override"]
+    level["calibrated"] = False
+    with pytest.raises(ValueError, match="Calibrez"):
+        route(scene, "RDC", propose=True)
+    assert project_estimate(scene)["cableMetres"]==0
+
+
+def test_spatial_intersection_and_legacy_uncalibrated_takeoff():
+    scene=demo()
+    level=level_blank()
+    scene["levels"]=[level]
+    outlet=add(level,"RJ45",0,0)
+    rack=add(level,"RACK",10,0)
+    outlet["position"]["z"]=outlet["mounting_height"]=2
+    rack["position"]["z"]=rack["mounting_height"]=3
+    level["cable_trays"]=[dict(id="slope",width_mm=300,points=[[0,0,2],[10,0,4]]),
+                          dict(id="flat",width_mm=300,points=[[0,0,3],[10,0,3]])]
+    route(scene,"RDC")
+    assert outlet["cable"]["calc_length_m"]==12.1
+    assert [5,0,3] in outlet["cable"]["route"]
+    level["calibrated"]=False
+    assert validate_scene(scene)["levels"][0]["devices"][0]["cable"]["calc_length_m"] is None
+
+
+def test_lighting_cable_to_control_is_priced_separately():
+    scene=demo()
+    level=level_blank()
+    scene["levels"]=[level]
+    level["architecture"]["rooms"]=[room("b", "Balcon", "BALCONY", 0, 0, 8, 4)]
+    switch=add(level,"SWITCH",2,0,room_id="b")
+    light=add(level,"LIGHT",6,3,room_id="b")
+    level["wired_lighting"]=True
+    route(scene,"RDC",propose=True)
+    assert light["cable"]["target_control"]==switch["id"] and light["cable"]["target_rack"] is None
+    assert not level["cable_trays"] and len(level["devices"])==2
+    amounts=project_estimate(validate_scene(scene))
+    assert amounts["cableMetres"]==0 and amounts["lightingMetres"]==10.65
 
 
 def test_supplier_refresh_validates_market_and_preserves_offline_prices(monkeypatch,tmp_path):

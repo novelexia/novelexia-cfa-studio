@@ -117,7 +117,7 @@ def export_xlsx(scene):
         for device in level["devices"]:
             cable = device["cable"]
             if cable["type"]:
-                cables.append([level["level_id"], "CB-" + device["id"], device["id"], cable["target_rack"] or "À affecter",
+                cables.append([level["level_id"], "CB-" + device["id"], device["id"], cable.get("target_control") or cable["target_rack"] or "À affecter",
                                cable["type"], cable["calc_length_m"], cable["status"]])
     for sheet in workbook:
         sheet.freeze_panes = "A2"
