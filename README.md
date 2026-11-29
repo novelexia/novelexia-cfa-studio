@@ -2,7 +2,7 @@
 
 # CFA Studio
 
-**De la spécification au plan.** Novelexia's 2D engineering workspace for low-voltage pre-studies: architectural plans, nine CFA lots, equipment placement, coverage, cable takeoff and reviewable AI planning.
+**De la spécification au plan.** Novelexia's 2D engineering workspace for low-voltage pre-studies: editable architectural plans, ten technical lots, equipment placement, coverage, cable takeoff and reviewable AI planning.
 
 Version **0.3.0** adds accounts, an administrator console, private saved projects and optional OpenAI/OpenRouter plan proposals. The application is built for **[cfa-studio.novelexia.com](https://cfa-studio.novelexia.com)**; the company's website is **[novelexia.com](https://novelexia.com)**. These are deployment targets. This repository does not provision a server, DNS records or TLS certificates.
 
@@ -12,17 +12,32 @@ Source: [novelexia/novelexia-cfa-studio](https://github.com/novelexia/novelexia-
 
 | Area | Implemented behavior |
 | --- | --- |
-| Engineering workspace | Pan/zoom, grid snap, equipment selection/dragging, rotation, wall/room/door/tray tools, calibration, undo/redo and a keyboard-accessible equipment schedule |
-| Nine CFA lots | VDI, SSI, CCTV, access control, intrusion, PA/VA, GTB, AV and intercom |
+| Engineering workspace | Pan/zoom, grid snap, equipment selection/dragging, rotation, wall, room, opening, furniture and tray tools, calibration, undo/redo and a keyboard-accessible equipment schedule |
+| Ten technical lots | VDI, SSI, CCTV, access control, intrusion, PA/VA, GTB, AV, intercom and lighting with on/off or dimming control |
 | Geometry | Metric XYZ coordinates, levels, mounting/ceiling heights and scene validation; the current viewport is 2D |
 | Coverage and cable routing | Wall-clipped camera/PIR cones; indicative coverage circles; elevation-aware tray paths, vertical drops, service loop and unresolved-route flags |
 | Architectural input | JSON projects, PDF/DXF import and a separately installed ODA adapter for DWG input |
-| Engineering export | Layered native-block DXF, XLSX equipment/cable schedules, vector PDF, scene JSON and available original source files in a ZIP |
+| Engineering export | Download plans, the equipment schedule and the quote as separate PDFs. Each floor and trade sheet can show its own source as a faint registered background. The ZIP adds native DXF, Excel, project JSON and available originals. |
+| Estimates | Burkina Faso, FCFA (XOF). Project-wide quantities, dated supplier offers or editable allowances, installation time, cable lengths, drawing fees and tax. |
 | User workspace | Password sign-in, profile/password management, private project list, optimistic save revisions and a browser draft |
 | Administration | Provision users, copy one-time activation links, change roles/availability, inspect service status and manage provider/model policies |
 | Optional AI | Reviewable floor traces from PDF pages, CFA equipment proposals and technical review through OpenAI or OpenRouter, with per-floor profiles, notes and a library of design skills |
 
 Automatic placement is a **pre-study aid**. The rule defaults and provisional symbols require project-specific engineering review; no output is a certificate of fire-safety, radio, acoustic or installation compliance. The exact engineering limitations are documented in [backend/README.md](backend/README.md).
+
+## PDF reconstruction and estimates
+
+In **Conception IA → Plan d’étage**, request a trace of the active PDF page, compare it with the source and apply it. The editor supports named rooms, walls, doors with their swing, windows and oriented furniture. Printed labels are matched by position. A dimension or drawing scale gives provisional measurements. When neither is legible, consistent printed room areas can also suggest a scale. Confirm it under **Vérifier l’échelle**, then review the floor before generating equipment.
+
+Select **Éclairage et commandes** to generate light points with on/off switches or dimmers. Set the default on the left or override it per room in **Propriétés**. **Domotique & GTB** includes a gateway such as the Schneider Wiser hub. Power circuits, compatibility of loads and dimmers, and illuminance require a separate electrical design.
+
+Open **Devis** to set materials, installation minutes, hourly rates, drawing hours, cable rates and tax. The quote uses calculated CFA cable lengths and has a separate field for a lighting power-cable takeoff from the electrical design. All default amounts are editable budget assumptions in XOF. Each line identifies its price basis. The starting catalogue includes manufacturer references and public technical sources. **Actualiser depuis Internet** refreshes supported device records. To import dated local supplier prices, set `CFA_SUPPLIER_FEED_URL` on the backend to a trusted HTTPS JSON feed. A feed is a complete supplier snapshot, for example:
+
+```json
+{"market":"BF","currency":"XOF","products":[{"symbol":"DIMMER","manufacturer":"Schneider Electric","reference":"CCT5010-0001","label":"Variateur Wiser","url":"https://supplier.example/wiser","unit_ht_xof":41000,"price_date":"2026-11-29"}]}
+```
+
+Select an offer in the project to use its unit price and date. A catalogue refresh preserves existing project rates. Catalogue definitions and default allowances are in [the equipment catalogue](backend/equipment/catalog.json).
 
 ## Identity
 
@@ -67,6 +82,8 @@ backend/.venv/bin/python -m backend.server
 ```sh
 npm run dev
 ```
+
+For a different backend port, set `CFA_DEV_API_ORIGIN` for Vite to the backend’s loopback origin (for example `http://127.0.0.1:8173`).
 
 Open `http://localhost:5173`. Vite forwards `/api` to the loopback backend. Sign in with the account created above. Use `/admin` to create additional accounts, then share each activation link with its intended recipient through an approved channel; the application does not send email.
 

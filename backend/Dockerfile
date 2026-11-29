@@ -11,6 +11,9 @@ RUN pip install -r backend/requirements.txt \
     && chown cfa:cfa /var/lib/novelexia-cfa
 COPY backend/*.py ./backend/
 COPY backend/skills ./backend/skills
+COPY backend/equipment ./backend/equipment
+COPY backend/examples/demo-furniture.json ./backend/examples/demo-furniture.json
+COPY public/brand/novelexia-horizontal-dark.svg ./public/brand/novelexia-horizontal-dark.svg
 USER 10001:10001
 ENV CFA_DATA_DIR=/var/lib/novelexia-cfa \
     CFA_PUBLIC_ORIGIN=https://cfa-studio.novelexia.com \

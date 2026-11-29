@@ -7,6 +7,8 @@ COPY src ./src
 COPY components ./components
 COPY lib ./lib
 COPY backend/skills/catalog.json ./backend/skills/catalog.json
+COPY backend/equipment/catalog.json ./backend/equipment/catalog.json
+COPY backend/examples/demo-furniture.json ./backend/examples/demo-furniture.json
 COPY public ./public
 RUN npm run build
 
@@ -23,6 +25,9 @@ RUN pip install -r backend/requirements.txt \
     && chown cfa:cfa /var/lib/novelexia-cfa
 COPY backend/*.py ./backend/
 COPY backend/skills ./backend/skills
+COPY backend/equipment ./backend/equipment
+COPY backend/examples/demo-furniture.json ./backend/examples/demo-furniture.json
+COPY public/brand/novelexia-horizontal-dark.svg ./public/brand/novelexia-horizontal-dark.svg
 COPY --from=frontend /app/dist ./dist
 USER 10001:10001
 ENV CFA_DATA_DIR=/var/lib/novelexia-cfa \

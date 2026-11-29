@@ -48,7 +48,7 @@ def test_demo_xyz_and_schema(scene):
     assert all(d["position"]["z"] == pytest.approx(level["elevation_z"] + d["mounting_height"]) for d in level["devices"])
 
 
-def test_all_nine_lots_idempotence_and_manual_retention(scene):
+def test_all_lots_idempotence_and_manual_retention(scene):
     generate(scene, "RDC", list(LOTS))
     level = scene["levels"][0]
     assert {d["lot"] for d in level["devices"]} == set(LOTS)
@@ -210,7 +210,7 @@ def test_dense_pdf_keeps_whole_page_without_partial_geometry(one_path, tmp_path,
     assert (tmp_path / (level["source"]["id"] + ".pdf")).read_bytes() == raw
     assert level["base_image"]["width"] == 10 and level["base_image"]["height"] == 5
     assert level["base_image"]["data"].startswith("data:image/png;base64,")
-    assert level["architecture"] == {"walls": [], "doors": [], "rooms": []}
+    assert level["architecture"] == {"walls": [], "doors": [], "rooms": [], "windows": [], "furniture": []}
     assert level["calibrated"] is False and level["reviewed"] is False
     assert "fond de plan" in result["notes"][0]
 
@@ -226,7 +226,7 @@ def test_pdf_with_too_many_candidate_rooms_still_imports(tmp_path):
         shape.commit()
         result = import_plan(document.tobytes(), "details.pdf", tmp_path)
     assert result["level"]["base_image"]["data"].startswith("data:image/png;base64,")
-    assert result["level"]["architecture"] == {"rooms": [], "walls": [], "doors": []}
+    assert result["level"]["architecture"] == {"rooms": [], "walls": [], "doors": [], "windows": [], "furniture": []}
 
 
 def test_unsupported_dwg_and_invalid_signature(client, monkeypatch):
@@ -273,7 +273,9 @@ def test_export_native_files_and_literal_cell_text(client, scene):
     assert workbook["Carnet de câbles"]["E2"].data_type == "s"
     assert workbook["Carnet de câbles"]["E2"].value.startswith("=HYPERLINK")
     report = fitz.open(stream=archive.read("CFA-pre-etude.pdf"), filetype="pdf")
-    assert len(report) == 5
+    assert len(report) == 6
+    assert "Nomenclature" in report[-1].get_text()
+    assert "CFA-devis-XOF.pdf" in archive.namelist()
     assert len(report[0].get_drawings()) > 20
     assert json.loads(archive.read("scene.json"))["name"] == scene["name"]
 

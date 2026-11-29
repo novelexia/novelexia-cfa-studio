@@ -308,6 +308,46 @@
         "type": "NONE"
       },
       "cable_type": "Cat6A S/FTP"
+    },
+    "GATEWAY": {
+      "lot": "GTB",
+      "label": "Passerelle domotique / IoT",
+      "glyph": "GW",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": ""
+    },
+    "LIGHT": {
+      "lot": "ECLAIRAGE",
+      "label": "Point lumineux",
+      "glyph": "PL",
+      "mounting_height": null,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": ""
+    },
+    "SWITCH": {
+      "lot": "ECLAIRAGE",
+      "label": "Interrupteur marche / arrêt",
+      "glyph": "I/O",
+      "mounting_height": 1.1,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": ""
+    },
+    "DIMMER": {
+      "lot": "ECLAIRAGE",
+      "label": "Variateur d’intensité",
+      "glyph": "VAR",
+      "mounting_height": 1.1,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": ""
     }
   },
   "lots": {
@@ -346,6 +386,10 @@
     "INTERPHONIE": [
       "Interphonie",
       "#64748b"
+    ],
+    "ECLAIRAGE": [
+      "Éclairage et commandes",
+      "#a56408"
     ]
   },
   "rules": {

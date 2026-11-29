@@ -123,5 +123,12 @@
     "lot": "INTERPHONIE",
     "title": "Interphonie",
     "description": "Associer les platines d’entrée aux postes de réception prévus."
+  },
+  {
+    "id": "lighting",
+    "kind": "lot",
+    "lot": "ECLAIRAGE",
+    "title": "Éclairage et commandes",
+    "description": "Coordonner luminaires, interrupteurs, variateurs et passerelles domotiques."
   }
 ]

@@ -1,0 +1,257 @@
+{
+  "market": "BF",
+  "currency": "XOF",
+  "defaults": {
+    "labour_xof_hour": 5000,
+    "design_xof_hour": 7500,
+    "design_hours": 2,
+    "cable_xof_m": 350,
+    "lighting_cable_m": 0,
+    "lighting_cable_xof_m": 850,
+    "tax_percent": 18
+  },
+  "allowances": {
+    "RJ45": {
+      "unit_xof": 12500,
+      "minutes": 20
+    },
+    "AP": {
+      "unit_xof": 95000,
+      "minutes": 40
+    },
+    "RACK": {
+      "unit_xof": 175000,
+      "minutes": 100
+    },
+    "SMOKE": {
+      "unit_xof": 25000,
+      "minutes": 25
+    },
+    "HEAT": {
+      "unit_xof": 25000,
+      "minutes": 25
+    },
+    "DM": {
+      "unit_xof": 18000,
+      "minutes": 25
+    },
+    "SOUNDER": {
+      "unit_xof": 30000,
+      "minutes": 30
+    },
+    "DOME": {
+      "unit_xof": 150000,
+      "minutes": 50
+    },
+    "BULLET": {
+      "unit_xof": 130000,
+      "minutes": 50
+    },
+    "PTZ": {
+      "unit_xof": 400000,
+      "minutes": 90
+    },
+    "READER": {
+      "unit_xof": 90000,
+      "minutes": 45
+    },
+    "LOCK": {
+      "unit_xof": 55000,
+      "minutes": 60
+    },
+    "EXIT": {
+      "unit_xof": 14000,
+      "minutes": 20
+    },
+    "DOOR": {
+      "unit_xof": 9000,
+      "minutes": 15
+    },
+    "CONTROLLER": {
+      "unit_xof": 190000,
+      "minutes": 90
+    },
+    "PIR": {
+      "unit_xof": 24000,
+      "minutes": 30
+    },
+    "CONTACT": {
+      "unit_xof": 8500,
+      "minutes": 15
+    },
+    "KEYPAD": {
+      "unit_xof": 50000,
+      "minutes": 30
+    },
+    "SIREN": {
+      "unit_xof": 32000,
+      "minutes": 30
+    },
+    "SPEAKER": {
+      "unit_xof": 26000,
+      "minutes": 30
+    },
+    "WALLSPK": {
+      "unit_xof": 38000,
+      "minutes": 35
+    },
+    "KNX": {
+      "unit_xof": 75000,
+      "minutes": 35
+    },
+    "THERMO": {
+      "unit_xof": 55000,
+      "minutes": 35
+    },
+    "ACTUATOR": {
+      "unit_xof": 68000,
+      "minutes": 45
+    },
+    "SCREEN": {
+      "unit_xof": 270000,
+      "minutes": 60
+    },
+    "HUB": {
+      "unit_xof": 190000,
+      "minutes": 45
+    },
+    "MIC": {
+      "unit_xof": 45000,
+      "minutes": 25
+    },
+    "INTERCOM": {
+      "unit_xof": 185000,
+      "minutes": 60
+    },
+    "MONITOR": {
+      "unit_xof": 90000,
+      "minutes": 45
+    },
+    "GATEWAY": {
+      "unit_xof": 90000,
+      "minutes": 45
+    },
+    "LIGHT": {
+      "unit_xof": 18000,
+      "minutes": 25
+    },
+    "SWITCH": {
+      "unit_xof": 30000,
+      "minutes": 25
+    },
+    "DIMMER": {
+      "unit_xof": 42000,
+      "minutes": 30
+    }
+  },
+  "products": [
+    {
+      "symbol": "GATEWAY",
+      "manufacturer": "Schneider Electric",
+      "reference": "CCT501801",
+      "label": "Passerelle Wiser",
+      "url": "https://www.se.com/ww/en/product/CCT501801/"
+    },
+    {
+      "symbol": "SWITCH",
+      "manufacturer": "Schneider Electric",
+      "reference": "CCT5011-0002",
+      "label": "Wiser · micromodule marche/arrêt",
+      "url": "https://www.se.com/ww/en/product/CCT5011-0002/",
+      "device_page": "CCT5011-0001_CCT5011-0002_MEG5011-0001"
+    },
+    {
+      "symbol": "DIMMER",
+      "manufacturer": "Schneider Electric",
+      "reference": "CCT5010-0001",
+      "label": "Wiser · micromodule variateur",
+      "url": "https://www.se.com/ww/en/product/CCT5010-0001/",
+      "device_page": "CCT5010-0001"
+    },
+    {
+      "symbol": "SWITCH",
+      "manufacturer": "Shelly",
+      "reference": "Shelly 1 Gen3",
+      "label": "Relais Wi-Fi à contact sec",
+      "url": "https://www.shelly.com/products/shelly-1-gen3"
+    },
+    {
+      "symbol": "LIGHT",
+      "manufacturer": "Philips",
+      "reference": "MASTER LEDbulb DimTone E27",
+      "label": "Lampe LED à intensité variable · culot E27",
+      "url": "https://www.lighting.philips.com/prof/led-lamps-and-tubes/led-bulbs/master-ledbulbs"
+    },
+    {
+      "symbol": "AP",
+      "manufacturer": "Ubiquiti",
+      "reference": "U6+",
+      "label": "Point d’accès UniFi U6+",
+      "url": "https://techspecs.ui.com/unifi/wifi/u6-plus"
+    },
+    {
+      "symbol": "DOME",
+      "manufacturer": "Ubiquiti",
+      "reference": "UVC-G5-Dome",
+      "label": "Caméra UniFi G5 Dome",
+      "url": "https://techspecs.ui.com/unifi/cameras-nvrs/uvc-g5-dome"
+    },
+    {
+      "symbol": "BULLET",
+      "manufacturer": "Ubiquiti",
+      "reference": "UVC-G5-Bullet",
+      "label": "Caméra UniFi G5 Bullet",
+      "url": "https://techspecs.ui.com/unifi/cameras-nvrs/uvc-g5-bullet"
+    },
+    {
+      "symbol": "READER",
+      "manufacturer": "Ubiquiti",
+      "reference": "UA-G2",
+      "label": "Lecteur Access Reader G2",
+      "url": "https://techspecs.ui.com/unifi/door-access/ua-g2"
+    },
+    {
+      "symbol": "INTERCOM",
+      "manufacturer": "Ubiquiti",
+      "reference": "UA-Intercom",
+      "label": "Platine vidéo UniFi Intercom",
+      "url": "https://techspecs.ui.com/unifi/door-access/ua-intercom"
+    },
+    {
+      "symbol": "MONITOR",
+      "manufacturer": "Ubiquiti",
+      "reference": "UA-Intercom-Viewer",
+      "label": "Poste intérieur Intercom Viewer",
+      "url": "https://techspecs.ui.com/unifi/door-access/ua-intercom-viewer"
+    },
+    {
+      "symbol": "PIR",
+      "manufacturer": "Bosch",
+      "reference": "ISC-BPR2-W12",
+      "label": "Détecteur Blue Line Gen2",
+      "url": "https://www.boschsecurity.com/"
+    },
+    {
+      "symbol": "SPEAKER",
+      "manufacturer": "Bosch",
+      "reference": "LBC 3090/01",
+      "label": "Haut-parleur de plafond 6 W",
+      "url": "https://www.boschsecurity.com/"
+    },
+    {
+      "symbol": "THERMO",
+      "manufacturer": "Schneider Electric",
+      "reference": "CCTFR6400",
+      "label": "Thermostat Wiser",
+      "url": "https://www.se.com/ww/en/product/CCTFR6400/",
+      "device_page": "CCTFR6400"
+    },
+    {
+      "symbol": "HUB",
+      "manufacturer": "Logitech",
+      "reference": "Tap IP",
+      "label": "Contrôleur de salle de réunion",
+      "url": "https://www.logitech.com/products/video-conferencing/room-solutions/tap-ip.html"
+    }
+  ]
+}

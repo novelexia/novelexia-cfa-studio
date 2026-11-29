@@ -7,16 +7,40 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bundle = await build({
-  stdin: { contents: "export * from './lib/scene'; export * from './lib/routing'; export * from './lib/dxf-import'; export * from './lib/validation'; export * from './lib/plan-skills'; export * from './lib/export';", resolveDir: root, loader: 'ts' },
+  stdin: { contents: "export * from './lib/scene'; export * from './lib/routing'; export * from './lib/dxf-import'; export * from './lib/validation'; export * from './lib/plan-skills'; export * from './lib/export'; export * from './lib/architecture'; export * from './lib/estimate';", resolveDir: root, loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, routeScene, importReviewDxf, parseScene, suggestedProfile, reviewDxf, scheduleCsv } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
+const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, routeScene, importReviewDxf, parseScene, suggestedProfile, reviewDxf, scheduleCsv, calibrateLevel, metricFactor, roomDimensions, defaults, estimateProject } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
 const sceneFor = level => ({ schema_version: '0.1', project_id: 'test-project', name: 'Technical review', scale_px_per_meter: 50, coordinate_system: 'metres_x_right_y_down_z_up', rules: structuredClone(DEFAULT_RULES), levels: [level] });
 const add = (level, symbol, x, y, angle = 0, generated = false, room = null) => { const device = deviceAt(level, symbol, x, y, angle, generated, room); level.devices.push(device); return device; };
 const room = (id = 'r1', type = 'OFFICE', ceiling = 2.8) => ({ id, name: 'Local', type, ceiling_height: ceiling, polygon: [point(0, 0), point(10, 0), point(10, 6), point(0, 6)] });
 const lineDxf = units => `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n${units}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALLS\n10\n1000\n20\n2000\n30\n300\n11\n5000\n21\n2000\n31\n300\n0\nENDSEC\n0\nEOF\n`;
 
 
+test('calibration preserves a traced footprint, openings, furniture and elevation together', () => {
+  const level=blankLevel('R+1',3);
+  level.calibrated=false;level.scale_hint={start:point(0,0,3),end:point(5,0,3),metres:10,label:'10 m'};
+  level.architecture.rooms.push(room('r','WC'));
+  const window={id:'w',position:point(2,3,3),width:1,rotation_deg:90};
+  level.architecture.windows=[window];level.architecture.furniture=[{...window,id:'f',position:point(4,2,3),kind:'desk',label:'Bureau',depth:.6}];
+  const rotated={...room(),polygon:room().polygon.map(([x,y,z])=>point((x-y)/Math.SQRT2,(x+y)/Math.SQRT2,z))};
+  assert.deepEqual(roomDimensions(rotated,1).map(n=>Math.round(n)),[10,6]);
+  assert.equal(metricFactor(level),2);calibrateLevel(level,2);
+  assert.deepEqual(window.position,[4,6,3]);assert.equal(level.architecture.furniture[0].depth,1.2);
+  assert.equal(level.scale_hint,null);assert.equal(level.reviewed,false);
+  assert.match(reviewDxf(level),/00_ARCHI_FENETRES/);
+});
+test('mixed room controls and project quote retain whole FCFA supply and installation totals', () => {
+  const first=blankLevel();first.reviewed=true;first.lighting_control='dimmer';
+  first.architecture.rooms=[{...room('l','LIVING'),lighting_control:'switch'},room('t','TECH')];
+  const generated=generate(sceneFor(first),0,['GTB','ECLAIRAGE']);
+  const devices=generated.levels[0].devices;
+  for(const code of ['GATEWAY','SWITCH','DIMMER'])assert.equal(devices.filter(d=>d.symbol_code===code).length,1);
+  const l=blankLevel();add(l,'DIMMER',0,0);add(l,'DIMMER',0,1);
+  const s=sceneFor(l);s.estimate={...defaults,design_hours:3,items:{DIMMER:{reference:'Wiser test',basis:'manual',source:'',price_date:'',unit_xof:41000,minutes:30}}};
+  const q=estimateProject(parseScene(s));
+  assert.deepEqual([q.supplies,q.labour,q.design,q.tax,q.total],[82000,5000,22500,19710,129210]);
+});
 test('floor context supports legacy projects, reference suggestions and explicit profiles', () => {
   const scene = sceneFor(blankLevel());
   const level = scene.levels[0];
@@ -35,7 +59,7 @@ test('floor context supports legacy projects, reference suggestions and explicit
   assert.throws(() => parseScene(scene), /note du niveau/);
 });
 
-test('all nine lots generate deterministically while preserving manual devices and input', () => {
+test('all lots generate deterministically while preserving manual devices and input', () => {
   const scene = demoScene(), level = scene.levels[0], manual = add(level, 'BULLET', 2, 3, 120);
   const before = JSON.stringify(scene), lots = Object.keys(LOTS), first = generate(scene, 0, lots), second = generate(first, 0, lots);
   assert.equal(JSON.stringify(scene), before, 'generator must not mutate a caller-owned project');

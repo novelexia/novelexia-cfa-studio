@@ -15,8 +15,10 @@ from starlette.concurrency import run_in_threadpool
 from . import auth, storage
 from .account_routes import router as account_router
 from .config import load_environment
+from .equipment_catalog import router as equipment_router
 from .engine import CATALOG, DEFAULT_RULES, LOTS, add, demo, detect_rooms, generate, getlevel, route
-from .exports import engineering_package
+from .exports import engineering_package, export_pdf, export_xlsx
+from .report_tables import standalone, quote_pages, schedule_pages
 from .ingestion import MAX_UPLOAD_BYTES, import_plan
 from .schema import Scene
 
@@ -89,17 +91,19 @@ async def lifespan(_app):
 app = FastAPI(title="Novelexia CFA Studio", version="0.3.0", lifespan=lifespan)
 app.add_middleware(RequestBoundary)
 app.include_router(account_router)
+app.include_router(equipment_router)
 
 
 class Job(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
     scene: Scene
     level_id: str = Field(default="RDC", min_length=1, max_length=96)
-    lots: list[str] = Field(default_factory=list, max_length=9)
+    lots: list[str] = Field(default_factory=list, max_length=len(LOTS))
     symbol: str | None = Field(default=None, max_length=48)
     x: float = Field(default=0, ge=-1_000_000, le=1_000_000)
     y: float = Field(default=0, ge=-1_000_000, le=1_000_000)
     rotation: float = Field(default=0, ge=-36000, le=36000)
+    overlay: bool = True
 
 
 def operation(job: Job, request: Request, function):
@@ -183,10 +187,25 @@ async def api_import(request: Request, file: UploadFile = File(...), page: int =
 @app.post("/api/engine/export", include_in_schema=False)
 @app.post("/api/export")
 def api_export(job: Job, request: Request):
-    content = operation(job, request, lambda scene, user: engineering_package(scene, storage.upload_directory(user["id"])))
+    content = operation(job, request, lambda scene, user: engineering_package(scene, storage.upload_directory(user["id"]), job.overlay))
     return Response(content, media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="CFA-engineering-package.zip"', "Cache-Control": "no-store",
     })
+
+
+@app.post("/api/engine/export/{format}")
+def download_document(format: str, job: Job, request: Request):
+    formats = {
+        "pdf": ("CFA-plans.pdf","application/pdf",lambda s: export_pdf(s,job.overlay)),
+        "schedule": ("CFA-nomenclature.pdf","application/pdf",lambda s: standalone(s,schedule_pages)),
+        "xlsx": ("CFA-nomenclature.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",export_xlsx),
+        "quote": ("CFA-devis-XOF.pdf","application/pdf",lambda s: standalone(s,quote_pages)),
+    }
+    if format not in formats:
+        raise HTTPException(404, "Format inconnu.")
+    name, media, render = formats[format]
+    data = operation(job,request,lambda s,_: render(s))
+    return Response(data,media_type=media,headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # Added by the provider module; imported before the static catch-all.

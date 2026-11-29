@@ -1,4 +1,4 @@
-import { CATALOG, LOTS, ROOM_TYPES, DEFAULT_RULES, type Point3, type Scene } from './scene';
+import { CATALOG, LOTS, FURNITURE_TYPES, ROOM_TYPES, DEFAULT_RULES, type Point3, type Scene } from './scene';
 import { knownProfile } from './plan-skills';
 
 type RecordValue = Record<string, unknown>;
@@ -114,6 +114,18 @@ export function parseScene(input: unknown): Scene {
   for (const key of Object.keys(DEFAULT_RULES)) {
     if (!finite(rules[key], key === 'service_loop' ? 0 : .1, key === 'speaker_dispersion' ? 169.9 : 1000)) fail('paramètres de pré-étude');
   }
+  if (scene.estimate != null) {
+    const estimate=record(scene.estimate,'devis');
+    for(const k of ['labour_xof_hour','design_xof_hour','cable_xof_m']) if(!finite(estimate[k],0,10000000)||!Number.isInteger(estimate[k])) fail('tarif du devis');
+    if(estimate.lighting_cable_m!==undefined && !finite(estimate.lighting_cable_m,0,1000000)) fail('longueur de câble éclairage');
+    if(estimate.lighting_cable_xof_m!==undefined && (!Number.isInteger(estimate.lighting_cable_xof_m)||!finite(estimate.lighting_cable_xof_m,0,10000000))) fail('prix du câble éclairage');
+    if(!finite(estimate.design_hours,0,10000)||!finite(estimate.tax_percent,0,100)) fail('hypothèses du devis');
+    for(const [code,value] of Object.entries(record(estimate.items,'postes du devis'))){
+      const row=record(value,'ligne du devis');
+      if(!own(CATALOG,code)||!finite(row.unit_xof,0,1000000000)||!Number.isInteger(row.unit_xof)||!finite(row.minutes,0,10000)||
+        !text(row.reference,0,200)||!text(row.source,0,500)||!text(row.price_date,0,10)||!['allowance','manual','supplier'].includes(String(row.basis))) fail('référence ou prix du devis');
+    }
+  }
   const seenLevels = new Set<string>(), polygonBudget = { checks: 0 };
   for (const rawLevel of scene.levels as unknown[]) {
     const level = record(rawLevel, 'niveau');
@@ -126,10 +138,23 @@ export function parseScene(input: unknown): Scene {
     validateBaseImage(level.base_image);
     if (level.ai_profile !== undefined && !knownProfile(level.ai_profile)) fail('profil de dessin');
     if (level.ai_note !== undefined && (typeof level.ai_note !== 'string' || [...level.ai_note].length > 1000)) fail('note du niveau');
+    if (level.lighting_control !== undefined && !['switch','dimmer'].includes(String(level.lighting_control))) fail('commande d’éclairage');
+    if (level.scale_hint != null) {
+      const hint = record(level.scale_hint, 'cote suggérée');
+      if (!point(hint.start) || !point(hint.end) || !finite(hint.metres, Number.MIN_VALUE, 10000) || !text(hint.label, 1, 120)) fail('cote suggérée');
+    }
     const architecture = record(level.architecture, 'architecture');
     const walls = entities(architecture.walls, 5000, 'de murs');
     const rooms = entities(architecture.rooms, 500, 'de locaux');
     const doors = entities(architecture.doors, 1000, 'de portes');
+    const windows = entities(architecture.windows === undefined ? [] : architecture.windows, 1000, 'de fenêtres');
+    const furniture = entities(architecture.furniture === undefined ? [] : architecture.furniture, 1000, 'de mobilier');
+    for (const item of [...windows, ...furniture]) {
+      if (!point(item.position) || !finite(item.width, Number.MIN_VALUE, 1000) || !rotation(item.rotation_deg)) fail('géométrie de fenêtre ou mobilier');
+    }
+    for (const item of furniture) {
+      if (typeof item.kind !== 'string' || !own(FURNITURE_TYPES, item.kind) || !text(item.label, 1, 100) || !finite(item.depth, Number.MIN_VALUE, 1000)) fail('mobilier');
+    }
     const devices = entities(level.devices, 4000, 'd’équipements');
     const trays = entities(level.cable_trays, 500, 'de chemins de câbles');
     for (const wall of walls) {
@@ -138,10 +163,12 @@ export function parseScene(input: unknown): Scene {
     }
     const roomIds = new Set(rooms.map(room => room.id));
     for (const room of rooms) {
+      if(room.lighting_control!=null && !['switch','dimmer'].includes(String(room.lighting_control))) fail('commande du local');
       if (!text(room.name, 1, 160) || typeof room.type !== 'string' || !own(ROOM_TYPES, room.type) || !height(room.ceiling_height)) fail('local ou usage inconnu');
       if (!validPolygon(points(room.polygon, 3, 2000, 'contour de local'), polygonBudget)) fail('contour de local');
     }
     for (const door of doors) {
+      if(door.swing_side!==undefined && !['left','right','unknown'].includes(String(door.swing_side))) fail('sens de la porte');
       if (!point(door.position) || !finite(door.width, Number.MIN_VALUE, 50) || !rotation(door.rotation_deg)
         || typeof door.is_exit !== 'boolean' || typeof door.controlled !== 'boolean' || typeof door.exterior !== 'boolean'
         || !(door.wall_id === undefined || nullableId(door.wall_id))) fail('porte');

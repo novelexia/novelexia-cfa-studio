@@ -1,4 +1,6 @@
-import { CATALOG, LOTS, type Scene, type Level, type Point3 } from './scene';
+import {architecturePaths} from './drawing-paths';
+import {defaults,priceLine} from './estimate';
+import { CATALOG, LOTS, center, type Scene, type Level, type Point3 } from './scene';
 
 export function download(content: string | Blob, name: string, type = 'application/json') {
   const blob = typeof content === 'string' ? new Blob([content], { type }) : content;
@@ -8,8 +10,8 @@ export function download(content: string | Blob, name: string, type = 'applicati
 }
 const cell = (value: unknown) => `"${String(value ?? '').replace(/^[\t\r\n ]*[=+@-]/, "'$&").replaceAll('"', '""')}"`;
 export function scheduleCsv(scene: Scene) {
-  const rows: unknown[][] = [['Niveau', 'Lot', 'Repère', 'Désignation', 'X (m)', 'Y (m)', 'Z (m)', 'Câble', 'Destination provisoire', 'Longueur estimée (m)', 'Statut']];
-  for (const level of scene.levels) for (const device of level.devices) rows.push([level.level_id, device.lot, device.id, CATALOG[device.symbol_code].label, device.position.x, device.position.y, device.position.z, device.cable.type, device.cable.target_rack, device.cable.calc_length_m, device.cable.status]);
+  const rows: unknown[][] = [['Niveau', 'Lot', 'Repère', 'Désignation', 'X (m)', 'Y (m)', 'Z (m)', 'Câble', 'Destination provisoire', 'Longueur estimée (m)', 'Statut', 'Local', 'Référence prévue']];
+  for (const level of scene.levels) for (const device of level.devices) rows.push([level.level_id, device.lot, device.id, CATALOG[device.symbol_code].label, device.position.x, device.position.y, device.position.z, device.cable.type, device.cable.target_rack, device.cable.calc_length_m, device.cable.status, level.architecture.rooms.find(r=>r.id===device.room_id)?.name??'', priceLine(device.symbol_code,scene.estimate??defaults).reference]);
   return '\ufeff' + rows.map(row => row.map(cell).join(';')).join('\r\n');
 }
 
@@ -50,7 +52,7 @@ export function reviewDxf(level: Level) {
   record('LTYPE', tableHandles.ltype, 'AcDbLinetypeTableRecord');
   pair(2, 'CONTINUOUS'); pair(70, 0); pair(3, 'Solid line'); pair(72, 65); pair(73, 0); pair(40, 0);
   pair(0, 'ENDTAB');
-  const layers: Array<[string, number]> = [['0', 7], ['00_ARCHI_FOND', 8], ...Object.keys(LOTS).map((key, i): [string, number] => ['CFA_' + key, (i % 6) + 1]), ['CFA_CHEMIN_CABLE', 30], ['CFA_CABLES', 4]];
+  const layers: Array<[string, number]> = [['0', 7], ['00_ARCHI_FOND', 8], ...['LOCAUX','PORTES','FENETRES','MOBILIER'].map((s):[string,number]=>['00_ARCHI_'+s,8]), ...Object.keys(LOTS).map((key, i): [string, number] => ['CFA_' + key, (i % 6) + 1]), ['CFA_CHEMIN_CABLE', 30], ['CFA_CABLES', 4]];
   table('LAYER', tableHandles.layer, layers.length);
   for (const [name, color] of layers) {
     record('LAYER', tableHandles.layer, 'AcDbLayerTableRecord');
@@ -76,13 +78,17 @@ export function reviewDxf(level: Level) {
 
   section('ENTITIES');
   for (const wall of level.architecture.walls) line(wall.p1, wall.p2, '00_ARCHI_FOND');
+  for (const room of level.architecture.rooms) {
+    entity('TEXT','00_ARCHI_LOCAUX','AcDbText'); location(center(room));
+    pair(40,.22); pair(1,safe(room.name)); pair(7,'Standard'); pair(100,'AcDbText');
+  }
   for (const device of level.devices) {
     const p: Point3 = [device.position.x, device.position.y, device.position.z], layer = 'CFA_' + device.lot;
     entity('CIRCLE', layer, 'AcDbCircle'); location(p); pair(40, .16);
     entity('TEXT', layer, 'AcDbText'); location([p[0] + .23, p[1], p[2]]);
     pair(40, .14); pair(1, safe(device.id)); pair(50, -device.rotation_deg); pair(7, 'Standard'); pair(100, 'AcDbText');
   }
-  const paths = [...level.cable_trays.map(tray => ({ points: tray.points, layer: 'CFA_CHEMIN_CABLE' })), ...level.devices.filter(device => device.cable.route.length > 1).map(device => ({ points: device.cable.route, layer: 'CFA_CABLES' }))];
+  const paths = [...architecturePaths(level).map(p=>({points:p.points,layer:'00_ARCHI_'+p.layer})), ...level.cable_trays.map(tray => ({ points: tray.points, layer: 'CFA_CHEMIN_CABLE' })), ...level.devices.filter(device => device.cable.route.length > 1).map(device => ({ points: device.cable.route, layer: 'CFA_CABLES' }))];
   for (const path of paths) {
     if (path.points.length < 2) continue;
     // LWPOLYLINE has one elevation. Splitting non-planar paths into native LINEs

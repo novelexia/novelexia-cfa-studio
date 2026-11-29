@@ -39,19 +39,43 @@ class Door(Model):
     position: XYZ
     width: float = Field(default=.9, gt=0, le=50)
     rotation_deg: float = Field(default=0, ge=-36000, le=36000)
+    swing_side: Literal['left','right','unknown'] = 'left'
     is_exit: bool = False
     controlled: bool = False
     exterior: bool = False
     wall_id: Identifier | None = None
 
 
-RoomType = Literal["UNASSIGNED", "OFFICE", "CORRIDOR", "TECH", "HALL", "MEETING", "OTHER"]
+RoomType = Literal["UNASSIGNED", "OFFICE", "CORRIDOR", "TECH", "HALL", "MEETING", "WC", "GUARD", "WORKSHOP",
+                   "LIVING", "BEDROOM", "KITCHEN", "OTHER"]
+FurnitureType = Literal["desk", "table", "chair", "storage", "bed", "sofa", "sanitary", "other"]
+
+
+class Window(Model):
+    id: Identifier
+    position: XYZ
+    width: float = Field(gt=0, le=1000)
+    rotation_deg: float = Field(default=0, ge=-36000, le=36000)
+
+
+class Furniture(Window):
+    kind: FurnitureType
+    label: str = Field(min_length=1, max_length=100)
+    depth: float = Field(gt=0, le=1000)
+
+
+class ScaleHint(Model):
+    start: XYZ
+    end: XYZ
+    metres: float = Field(gt=0, le=10000)
+    label: str = Field(min_length=1, max_length=120)
 
 
 class Room(Model):
     id: Identifier
     name: str = Field(min_length=1, max_length=160)
     type: RoomType
+    lighting_control: Literal['switch','dimmer'] | None = None
     polygon: list[XYZ] = Field(min_length=3, max_length=2000)
     ceiling_height: Height = 2.8
 
@@ -108,6 +132,8 @@ class Architecture(Model):
     walls: list[Wall] = Field(default_factory=list, max_length=5000)
     doors: list[Door] = Field(default_factory=list, max_length=1000)
     rooms: list[Room] = Field(default_factory=list, max_length=500)
+    windows: list[Window] = Field(default_factory=list, max_length=1000)
+    furniture: list[Furniture] = Field(default_factory=list, max_length=1000)
 
 
 class Source(Model):
@@ -140,6 +166,8 @@ class Level(Model):
     base_image: BaseImage | None = None
     ai_profile: str = Field(default="auto", max_length=64)
     ai_note: str = Field(default="", max_length=1000)
+    scale_hint: ScaleHint | None = None
+    lighting_control: Literal["switch", "dimmer"] = "switch"
 
     @field_validator("ai_profile")
     @classmethod
@@ -151,7 +179,7 @@ class Level(Model):
     @model_validator(mode="after")
     def consistent_geometry(self):
         for entities in [self.architecture.walls, self.architecture.rooms, self.architecture.doors,
-                         self.devices, self.cable_trays]:
+                         self.architecture.windows, self.architecture.furniture, self.devices, self.cable_trays]:
             identifiers = [v.id for v in entities]
             if len(set(identifiers)) != len(identifiers):
                 raise ValueError("Identifiants dupliqués dans un niveau.")
@@ -163,6 +191,33 @@ class Level(Model):
         return self
 
 
+class QuoteLine(Model):
+    reference: str = Field(default="", max_length=200)
+    unit_xof: int = Field(ge=0, le=1_000_000_000)
+    minutes: float = Field(ge=0, le=10000)
+    basis: Literal["allowance", "manual", "supplier"] = "allowance"
+    source: str = Field(default="", max_length=500)
+    price_date: str = Field(default="", max_length=10)
+
+
+class Estimate(Model):
+    labour_xof_hour: int = Field(ge=0, le=10_000_000)
+    design_xof_hour: int = Field(ge=0, le=10_000_000)
+    design_hours: float = Field(ge=0, le=10000)
+    cable_xof_m: int = Field(ge=0, le=10_000_000)
+    lighting_cable_m: float = Field(default=0, ge=0, le=1_000_000)
+    lighting_cable_xof_m: int = Field(default=850, ge=0, le=10_000_000)
+    tax_percent: float = Field(ge=0, le=100)
+    items: dict[str, QuoteLine] = Field(default_factory=dict, max_length=len(CATALOG))
+
+    @field_validator("items")
+    @classmethod
+    def known_codes(cls, items):
+        if set(items) - CATALOG.keys():
+            raise ValueError("Poste de devis inconnu.")
+        return items
+
+
 class Scene(Model):
     schema_version: Literal["0.1"] = "0.1"
     project_id: Identifier
@@ -171,6 +226,7 @@ class Scene(Model):
     coordinate_system: Literal["metres_x_right_y_down_z_up"] = "metres_x_right_y_down_z_up"
     rules: dict[str, float] = Field(default_factory=lambda: DEFAULT_RULES.copy())
     levels: list[Level] = Field(min_length=1, max_length=20)
+    estimate: Estimate | None = None
 
     @model_validator(mode="after")
     def valid_rules(self):

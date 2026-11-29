@@ -13,7 +13,7 @@ import math
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from shapely.geometry import Point, Polygon
@@ -21,7 +21,7 @@ from shapely.ops import unary_union
 
 from .ai_provider import AIError, object_schema
 from .engine import CATALOG, DEFAULT_RULES, LOTS, add, coverage_points, generate, getlevel, poly, route, wall_lines
-from .schema import validate_scene
+from .schema import RoomType, validate_scene
 
 LIMITATIONS = [
     "Pré-étude à valider par un ingénieur : aucune conformité réglementaire n’est certifiée.",
@@ -61,7 +61,7 @@ class PlanOutput(StrictOutput):
 
 class Finding(StrictOutput):
     priority: Literal["info", "review", "important"]
-    lot: Literal["GENERAL", "VDI", "SSI", "CCTV", "CTRL_ACCES", "INTRUSION", "SONO", "GTB", "AV", "INTERPHONIE"]
+    lot: Literal["GENERAL", "VDI", "SSI", "CCTV", "CTRL_ACCES", "INTRUSION", "SONO", "GTB", "AV", "INTERPHONIE", "ECLAIRAGE"]
     observation: str = Field(min_length=1, max_length=1200)
     recommended_check: str = Field(min_length=1, max_length=1200)
 
@@ -180,18 +180,19 @@ def review_context(scene: dict[str, Any], level_id: str, question: str) -> dict[
 
 
 _OCCUPIED = {"OFFICE", "MEETING", "HALL", "CORRIDOR"}
-_ALL_ROOMS = {"OFFICE", "MEETING", "HALL", "CORRIDOR", "TECH", "OTHER"}
+_ALL_ROOMS = set(get_args(RoomType)) - {"UNASSIGNED"}
 ADDITION_ROOMS = {
     "RJ45": {"OFFICE", "MEETING"}, "AP": _OCCUPIED, "SMOKE": _ALL_ROOMS,
     "DOME": {"HALL", "CORRIDOR", "TECH"}, "PIR": _ALL_ROOMS - {"CORRIDOR"},
-    "SPEAKER": _OCCUPIED, "KNX": _OCCUPIED,
+    "SPEAKER": _OCCUPIED, "KNX": _OCCUPIED, "LIGHT": _ALL_ROOMS,
+    "SWITCH": _ALL_ROOMS, "DIMMER": _ALL_ROOMS,
 }
 COVERAGE_ROOMS = {
     "VDI": _OCCUPIED, "SSI": _ALL_ROOMS, "CCTV": {"HALL", "CORRIDOR", "TECH"},
     "INTRUSION": _ALL_ROOMS - {"CORRIDOR"}, "SONO": _OCCUPIED, "GTB": _OCCUPIED,
 }
 COVERAGE_CODES = {"AP", "SMOKE", "HEAT", "DOME", "BULLET", "PTZ", "PIR", "SPEAKER", "WALLSPK", "KNX"}
-WALL_MOUNTED = {"RJ45", "THERMO", "SCREEN", "KEYPAD", "SIREN", "SOUNDER", "WALLSPK", "ACTUATOR", "CONTROLLER"}
+WALL_MOUNTED = {"RJ45", "THERMO", "SCREEN", "KEYPAD", "SIREN", "SOUNDER", "WALLSPK", "ACTUATOR", "CONTROLLER", "SWITCH", "DIMMER"}
 
 
 def _bound_work(level: dict[str, Any]) -> None:

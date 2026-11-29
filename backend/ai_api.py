@@ -12,8 +12,8 @@ from . import auth, storage
 from .ai_plan import (LIMITATIONS, PLAN_INSTRUCTIONS, PLAN_SCHEMA, REVIEW_INSTRUCTIONS,
                       REVIEW_SCHEMA, finish_plan, prepare_plan, review_context, validate_model_output)
 from .ai_provider import AIError, ensure_available, public_provider, request_json
-from .engine import getlevel
-from .floor_trace import TRACE_INSTRUCTIONS, TRACE_SCHEMA, add_trace, owned_page_image
+from .engine import LOTS, getlevel
+from .floor_trace import TRACE_INSTRUCTIONS, TRACE_SCHEMA, add_trace, owned_page_data
 from .plan_skills import select_skills
 from .schema import Scene
 
@@ -47,7 +47,7 @@ class ReviewRequest(Input):
 class PlanRequest(Input):
     scene: Scene
     level_id: str = Field(min_length=1, max_length=96)
-    lots: list[str] = Field(min_length=1, max_length=9)
+    lots: list[str] = Field(min_length=1, max_length=len(LOTS))
     objective: Literal["balanced", "coverage", "cabling"] = "balanced"
     instructions: str = Field(default="", max_length=3000)
     client_revision: int = Field(ge=0)
@@ -193,11 +193,11 @@ async def floor_trace(request: Request, job: TraceRequest):
             raise AIError("AI_SOURCE_ACCESS", "Une source de ce projet n’appartient pas à votre compte.", 403)
         level = getlevel(scene, job.level_id)
         preferences, policy = _start(user, job.configuration_revision, job.consent_to_send_page)
-        image = await run_in_threadpool(owned_page_image, level, storage.upload_directory(user["id"]))
+        image, labels, scale = await run_in_threadpool(owned_page_data, level, storage.upload_directory(user["id"]))
         _still_current(request, user, preferences, policy)
         result, skills = await _consult("trace", preferences, policy, level, {"task": "trace_floor"}, image=image)
         _still_current(request, user, preferences, policy)
-        response = await run_in_threadpool(add_trace, scene, level, result.data)
+        response = await run_in_threadpool(add_trace, scene, level, result.data, labels, scale)
         _still_current(request, user, preferences, policy)
         response.update(provider=result.provider, model=result.model, client_revision=job.client_revision, skills_used=skills,
                         configuration_revision=preferences["revision"], usage=result.usage)

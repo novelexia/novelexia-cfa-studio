@@ -207,12 +207,13 @@ async def request_json(preferences: dict[str, Any], policy: dict[str, Any], *,
         raise AIError("AI_CONTEXT_SIZE", "Le niveau est trop détaillé pour cette assistance IA. Réduisez le périmètre.", 413)
     headers = {"Authorization": "Bearer " + os.environ[definition["key_env"]].strip(),
                "Content-Type": "application/json"}
+    output_limit = 16000 if schema_name == "novelexia_floor_trace" else 6000
     if provider == "openai":
         parts = [{"type": "input_text", "text": content}]
         if image is not None:
             parts.append({"type": "input_image", "image_url": image, "detail": "high"})
         payload = {
-            "model": model, "store": False, "max_output_tokens": 6000,
+            "model": model, "store": False, "max_output_tokens": output_limit,
             "instructions": instructions,
             "input": [{"role": "user", "content": parts}],
             "text": {"format": {"type": "json_schema", "name": schema_name, "strict": True, "schema": schema}},
@@ -223,7 +224,7 @@ async def request_json(preferences: dict[str, Any], policy: dict[str, Any], *,
             {"type": "image_url", "image_url": {"url": image}},
         ]
         payload = {
-            "model": model, "max_tokens": 6000,
+            "model": model, "max_tokens": output_limit,
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": user_content}],
             "response_format": {"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}},
             "provider": {"require_parameters": True},

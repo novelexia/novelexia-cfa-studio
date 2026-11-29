@@ -147,7 +147,7 @@ def test_untrusted_output_is_bounded_and_extra_fields_rejected(bad):
     assert error.value.code == "AI_OUTPUT_SCHEMA"
 
 
-def test_all_nine_lots_can_generate_without_ai_claiming_compliance():
+def test_all_lots_can_generate_without_ai_claiming_compliance():
     scene = demo()
     prepared = prepare_plan(scene, "RDC", ["VDI", "SSI", "CCTV", "CTRL_ACCES", "INTRUSION", "SONO", "GTB", "AV", "INTERPHONIE"], "balanced")
     result = finish_plan(prepared, output(), 0)

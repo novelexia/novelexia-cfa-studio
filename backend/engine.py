@@ -6,6 +6,8 @@ not establish compliance with fire, electrical, acoustic or radio standards.
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 import math
 import uuid
 from typing import Any
@@ -25,6 +27,7 @@ LOTS = {
     "GTB": ("Domotique / GTB", "#467a38"),
     "AV": ("Visioconférence / AV", "#4d64bb"),
     "INTERPHONIE": ("Interphonie", "#64748b"),
+    "ECLAIRAGE": ("Éclairage et commandes", "#a56408"),
 }
 DEFAULT_RULES = {
     "rj45_area": 10.0, "ap_radius": 15.0, "smoke_area": 60.0,
@@ -79,6 +82,10 @@ _entry("HUB", "AV", "Hub / contrôleur AV", "H", .75)
 _entry("MIC", "AV", "Microphone", "M", .75)
 _entry("INTERCOM", "INTERPHONIE", "Platine vidéo", "I", 1.4, _cone(5, 90))
 _entry("MONITOR", "INTERPHONIE", "Moniteur intérieur", "MI", 1.5)
+_entry("GATEWAY", "GTB", "Passerelle domotique / IoT", "GW", 1.5, cable="")
+_entry("LIGHT", "ECLAIRAGE", "Point lumineux", "PL", None, cable="")
+_entry("SWITCH", "ECLAIRAGE", "Interrupteur marche / arrêt", "I/O", 1.1, cable="")
+_entry("DIMMER", "ECLAIRAGE", "Variateur d’intensité", "VAR", 1.1, cable="")
 
 
 def uid(prefix):
@@ -92,7 +99,7 @@ def p3(x, y, z=0):
 def level_blank(name="RDC", z=0):
     return {
         "level_id": name, "elevation_z": z, "default_ceiling_height": 2.8,
-        "architecture": {"walls": [], "doors": [], "rooms": []},
+        "architecture": {"walls": [], "doors": [], "rooms": [], "windows": [], "furniture": []},
         "devices": [], "cable_trays": [], "calibrated": True,
         "reviewed": False, "source": None, "base_image": None,
     }
@@ -193,7 +200,7 @@ def generate(scene, level_id, requested_lots):
     working["devices"] = [d for d in working["devices"] if not (d["generated"] and d["lot"] in lots)]
 
     def put(code, x, y, rotation=0, r=None):
-        if r and code not in ("RJ45", "SCREEN", "THERMO", "DOME", "PIR"):
+        if r and code not in ("RJ45", "SCREEN", "THERMO", "DOME", "PIR", "SWITCH", "DIMMER"):
             boundary = poly(r)
             def clear(a, b):
                 return all(math.hypot(a - d["position"]["x"], b - d["position"]["y"]) >= .40
@@ -255,6 +262,16 @@ def generate(scene, level_id, requested_lots):
             radius = max(.5, (height - .05 - 1.2) * math.tan(math.radians(rules["speaker_dispersion"] / 2)))
             for a, b in grid(polygon, 2 * radius ** 2, radius):
                 put("SPEAKER", a, b, r=r)["coverage"]["dispersion_deg"] = rules["speaker_dispersion"]
+        if "ECLAIRAGE" in lots:
+            put("LIGHT", x, y, r=r)
+            entry = polygon.exterior.interpolate(polygon.exterior.project(Point(x0, y)))
+            control = r.get('lighting_control') or level.get('lighting_control')
+            code = 'DIMMER' if control == 'dimmer' else 'SWITCH'
+            put(code, entry.x, entry.y, r=r)
+        if "GTB" in lots and not any(d["symbol_code"] == "GATEWAY" for d in working["devices"]):
+            destination = next((item for item in rooms if item["type"] == "TECH"), rooms[0])
+            if r["id"] == destination["id"]:
+                put("GATEWAY", x, y, r=r)
         if "GTB" in lots and occupied:
             put("KNX", x, y, r=r)
             point_on_wall = polygon.exterior.interpolate(polygon.exterior.project(Point(x0, y)))
@@ -447,7 +464,8 @@ def demo():
         {"id": "d-exit", "position": p3(24, 10.9), "width": 1.2, "rotation_deg": 90,
          "is_exit": True, "controlled": False, "exterior": True},
     ])
-    level["architecture"] = {"walls": [wall(a, b, wall_id=f"w-{i+1}") for i, (a, b) in enumerate(segments)], "doors": doors, "rooms": rooms}
+    level["architecture"] = {"walls": [wall(a, b, wall_id=f"w-{i+1}") for i, (a, b) in enumerate(segments)], "doors": doors, "rooms": rooms, "windows": [],
+                             "furniture": json.loads((Path(__file__).parent/"examples/demo-furniture.json").read_text(encoding="utf-8"))}
     level["cable_trays"] = [
         {"id": "ct1", "points": [p3(.6, 7.25, 2.75), p3(23.4, 7.25, 2.75)], "width_mm": 300},
         {"id": "ct2", "points": [p3(21, 7.25, 2.75), p3(21, 3, 2.75)], "width_mm": 300},

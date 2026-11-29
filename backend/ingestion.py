@@ -17,6 +17,7 @@ from shapely.errors import GEOSException
 
 from .engine import detect_rooms, level_blank, wall
 from .schema import Architecture
+from .pdf_evidence import pdf_evidence, label_imported_rooms
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_SEGMENTS = 5000
@@ -107,6 +108,7 @@ def import_plan(raw: bytes, filename: str, directory: Path, page_number=1, layer
                 "data": render_reference(page),
                 "width": page.rect.width * factor, "height": page.rect.height * factor, "x": 0, "y": 0,
             }
+            labels, level["scale_hint"] = pdf_evidence(page, level)
             vectors = pdf_walls(page, factor)
             if vectors is None:
                 notes.append("Page très détaillée importée comme fond de plan. Tracez les locaux manuellement ou avec l’assistance IA.")
@@ -188,6 +190,7 @@ def import_plan(raw: bytes, filename: str, directory: Path, page_number=1, layer
         architecture = level["architecture"]
         try:
             architecture["rooms"] = detect_rooms(level)
+            label_imported_rooms(level, labels)
             Architecture.model_validate(architecture)
         except (GEOSException, ValidationError):
             architecture.update(walls=[], rooms=[])

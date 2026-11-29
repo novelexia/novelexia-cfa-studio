@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter
-import copy
+import base64
 import io
 import json
+from math import dist
 from pathlib import Path
 import re
 import zipfile
@@ -15,6 +16,12 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen import canvas
+from reportlab.lib.utils import ImageReader
+from PIL import Image
+
+from .architectural_lines import architecture_paths, room_dimensions
+from .report_tables import header, schedule_pages, quote_pages, standalone
+from .estimate import project_estimate
 
 from .engine import CATALOG, LOTS, coverage_points, poly, wall_lines
 
@@ -41,6 +48,10 @@ def export_dxf(scene, level):
 
     for wall in level["architecture"]["walls"]:
         model.add_line(xyz(wall["p1"]), xyz(wall["p2"]), dxfattribs={"layer": "00_ARCHI_FOND"})
+    for layer in ("LOCAUX","PORTES","FENETRES","MOBILIER"):
+        document.layers.new("00_ARCHI_"+layer, dxfattribs={"color":8})
+    for layer, path in architecture_paths(level):
+        model.add_lwpolyline([(p[0],-p[1]) for p in path], dxfattribs={"layer":"00_ARCHI_"+layer,"elevation":level["elevation_z"]})
     for room in level["architecture"]["rooms"]:
         center = poly(room).representative_point()
         model.add_text(_text(room["name"]), dxfattribs={"height": .23, "insert": (center.x, -center.y, level["elevation_z"]), "layer": "00_ARCHI_FOND"})
@@ -91,7 +102,7 @@ def export_xlsx(scene):
     workbook = Workbook()
     devices = workbook.active
     devices.title = "Nomenclature DPGF"
-    devices.append(["Niveau", "Lot", "Code", "Désignation", "Quantité", "Statut"])
+    devices.append(["Niveau", "Lot", "Code", "Désignation", "Quantité", "Statut", "Référence prévue"])
     cables = workbook.create_sheet("Carnet de câbles")
     cables.append(["Niveau", "Cable ID", "Origine", "Destination provisoire", "Type câble", "Longueur estimée (m)", "Statut"])
     assumptions = workbook.create_sheet("Hypothèses")
@@ -99,9 +110,10 @@ def export_xlsx(scene):
     assumptions.append(["Statut", "Pré-étude uniquement", "Validation ingénieur requise"])
     for key, value in scene.get("rules", {}).items():
         assumptions.append([key, value, "Valeur de pré-étude, non certification"])
+    references = {r["code"]: r["reference"] for r in project_estimate(scene)["rows"]}
     for level in scene["levels"]:
         for code, quantity in sorted(Counter(d["symbol_code"] for d in level["devices"]).items()):
-            devices.append([level["level_id"], CATALOG[code]["lot"], code, CATALOG[code]["label"], quantity, "Pré-étude"])
+            devices.append([level["level_id"], CATALOG[code]["lot"], code, CATALOG[code]["label"], quantity, "Pré-étude", references[code]])
         for device in level["devices"]:
             cable = device["cable"]
             if cable["type"]:
@@ -132,7 +144,22 @@ def export_xlsx(scene):
     return output.getvalue()
 
 
-def export_pdf(scene):
+def reference_image(data):
+    try:
+        raw = base64.b64decode(data.split(",",1)[1], validate=True)
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format != "PNG" or image.width*image.height>10_000_000:
+                raise ValueError("Fond de plan trop grand ou invalide.")
+            image.verify()
+        return ImageReader(io.BytesIO(raw))
+    except (OSError, ValueError, IndexError, Image.DecompressionBombError) as exc:
+        raise ValueError("Fond de plan PNG illisible.") from exc
+
+
+def export_pdf(scene, overlay=True):
+    check_pdf_complexity(scene)
+    sources = {}
+
     output = io.BytesIO()
     pdf = canvas.Canvas(output, pagesize=(1190, 842))
     pdf.setTitle("Novelexia CFA Studio — Pré-étude")
@@ -141,24 +168,23 @@ def export_pdf(scene):
         sheets.append((level, None))
         for lot in LOTS:
             if any(d["lot"] == lot for d in level["devices"]):
-                detail = copy.copy(level)
-                detail["devices"] = [d for d in level["devices"] if d["lot"] == lot]
-                sheets.append((detail, lot))
+                sheets.append((level, lot))
     for level, detail_lot in sheets:
-        pdf.setFillColor(HexColor("#07152E"))
-        pdf.rect(0, 776, 1190, 66, fill=1, stroke=0)
-        pdf.setFillColor(HexColor("#FFFFFF"))
-        pdf.setFont("Helvetica-Bold", 21)
-        pdf.drawString(35, 808, "NOVELEXIA  /  CFA STUDIO")
-        pdf.setFont("Helvetica", 11)
+        devices = [d for d in level["devices"] if not detail_lot or d["lot"] == detail_lot]
         title = f"{_text(scene['name'], 75)} | {_text(level['level_id'], 30)} | " + (LOTS[detail_lot][0] if detail_lot else "Synthèse")
-        pdf.drawString(35, 788, title)
+        header(pdf,"CFA Studio · Plan d’implantation",title)
         pdf.setFillColor(HexColor("#B44D0A"))
         pdf.setFont("Helvetica-Bold", 12)
         pdf.drawString(35, 754, NOTICE)
         points = [point[:2] for w in level["architecture"]["walls"] for point in [w["p1"], w["p2"]]]
         points += [[d["position"]["x"], d["position"]["y"]] for d in level["devices"]]
         points += [v[:2] for r in level["architecture"]["rooms"] for v in r["polygon"]]
+        paths=list(architecture_paths(level))
+        points.extend(p[:2] for _,path in paths for p in path)
+        points.extend(p[:2] for tray in level["cable_trays"] for p in tray["points"])
+        image=level.get("base_image")
+        if image and overlay:
+            points.extend([(image["x"],image["y"]),(image["x"]+image["width"],image["y"]+image["height"])])
         points = points or [[0, 0], [1, 1]]
         x0, y0 = min(p[0] for p in points), min(p[1] for p in points)
         x1, y1 = max(p[0] for p in points), max(p[1] for p in points)
@@ -170,7 +196,20 @@ def export_pdf(scene):
         clipping = pdf.beginPath()
         clipping.rect(35, 85, 875, 630)
         pdf.clipPath(clipping, stroke=0, fill=0)
-        for device in level["devices"] if detail_lot else []:
+        if image and overlay:
+            if level["level_id"] not in sources:
+                sources[level["level_id"]]=reference_image(image["data"])
+            pdf.saveState()
+            pdf.setFillAlpha(.24)
+            pdf.drawImage(sources[level["level_id"]],tx(image["x"]),ty(image["y"]+image["height"]),
+                          image["width"]*factor,image["height"]*factor,mask="auto")
+            pdf.restoreState()
+        for layer,path in paths:
+            pdf.setStrokeColor(HexColor("#BAC6D0" if layer in ("LOCAUX","MOBILIER") else "#62758B"))
+            pdf.setLineWidth(.8)
+            for a,b in zip(path,path[1:]):
+                pdf.line(tx(a[0]),ty(a[1]),tx(b[0]),ty(b[1]))
+        for device in devices if detail_lot else []:
             x, y = device["position"]["x"], device["position"]["y"]
             coverage = device["coverage"]
             color = HexColor(LOTS[device["lot"]][1])
@@ -206,7 +245,7 @@ def export_pdf(scene):
         pdf.setDash(2, 3)
         pdf.setStrokeAlpha(.35)
         pdf.setLineWidth(.45)
-        for device in level["devices"] if detail_lot else []:
+        for device in devices if detail_lot else []:
             pdf.setStrokeColor(HexColor(LOTS[device["lot"]][1]))
             for first, second in zip(device["cable"]["route"], device["cable"]["route"][1:]):
                 pdf.line(tx(first[0]), ty(first[1]), tx(second[0]), ty(second[1]))
@@ -215,12 +254,21 @@ def export_pdf(scene):
         pdf.setLineWidth(2)
         for wall in level["architecture"]["walls"]:
             pdf.line(tx(wall["p1"][0]), ty(wall["p1"][1]), tx(wall["p2"][0]), ty(wall["p2"][1]))
+        scale = 1 if level["calibrated"] else None
+        if not scale and (hint := level.get("scale_hint")):
+            span = dist(hint["start"][:2],hint["end"][:2])
+            scale = hint["metres"]/span if span else None
         for room in level["architecture"]["rooms"]:
-            center = poly(room).representative_point()
+            polygon = poly(room)
+            center = polygon.representative_point()
             pdf.setFont("Helvetica", 9)
             pdf.setFillColor(HexColor("#627087"))
-            pdf.drawCentredString(tx(center.x), ty(center.y) + 13, _text(room["name"], 35))
-        for device in level["devices"]:
+            pdf.drawCentredString(tx(center.x), ty(center.y) + 13, _text(room["name"], 50))
+            if scale:
+                w,h = room_dimensions(room,scale)
+                pdf.setFont("Helvetica", 7)
+                pdf.drawCentredString(tx(center.x), ty(center.y)+4, ("" if level["calibrated"] else "~ ")+f"{w:.1f} × {h:.1f} m")
+        for device in devices:
             x, y = tx(device["position"]["x"]), ty(device["position"]["y"])
             pdf.setFillColor(HexColor("#FFFFFF"))
             pdf.setStrokeColor(HexColor(LOTS[device["lot"]][1]))
@@ -235,7 +283,7 @@ def export_pdf(scene):
         pdf.setFillColor(HexColor("#07152E"))
         pdf.setFont("Helvetica-Bold", 14)
         pdf.drawString(950, 715, "Synthèse par lot")
-        quantities = Counter(d["lot"] for d in level["devices"])
+        quantities = Counter(d["lot"] for d in devices)
         yy = 690
         for lot, (label, color) in LOTS.items():
             pdf.setFillColor(HexColor(color))
@@ -246,25 +294,30 @@ def export_pdf(scene):
             pdf.drawRightString(1155, yy, str(quantities[lot]))
             yy -= 25
         pdf.setFont("Helvetica", 10)
-        length = sum(d["cable"]["calc_length_m"] or 0 for d in level["devices"])
-        missing = sum(bool(d["cable"]["type"]) and d["cable"]["calc_length_m"] is None for d in level["devices"])
-        review = sum(d["cable"]["status"] == "review_penetration" for d in level["devices"])
+        length = sum(d["cable"]["calc_length_m"] or 0 for d in devices)
+        missing = sum(bool(d["cable"]["type"]) and d["cable"]["calc_length_m"] is None for d in devices)
+        review = sum(d["cable"]["status"] == "review_penetration" for d in devices)
         pdf.drawString(950, yy - 10, f"Câbles estimés : {length:.1f} m")
         pdf.drawString(950, yy - 30, f"Départs non routés : {missing}")
-        pdf.drawString(950, yy - 50, f"Pénétrations à contrôler : {review}")
+        pdf.drawString(950, yy - 50, f"Liaisons traversant un mur : {review}")
+        if not level["calibrated"] or not level["reviewed"]:
+            pdf.drawString(35,55,"Brouillon · géométrie ou échelle à confirmer.")
         pdf.drawString(35, 38, "Couvertures géométriques ; aucun calcul RF, acoustique ou de conformité SSI certifié.")
         pdf.showPage()
+    schedule_pages(pdf,scene)
     pdf.save()
     return output.getvalue()
 
 
-def engineering_package(scene, source_directory: Path):
-    if any(not level["calibrated"] or not level["reviewed"] for level in scene["levels"]):
-        raise ValueError("Tous les niveaux doivent être calibrés et revus avant export.")
+def check_pdf_complexity(scene):
     complexity = sum(sum(d["coverage"]["type"] == "CONE" for d in level["devices"]) * len(level["architecture"]["walls"])
                      for level in scene["levels"])
     if complexity > 30_000:
         raise ValueError("Plan trop complexe pour le PDF local. Réduisez le nombre de segments ou de caméras.")
+def engineering_package(scene, source_directory: Path, overlay=True):
+    if any(not level["calibrated"] or not level["reviewed"] for level in scene["levels"]):
+        raise ValueError("Tous les niveaux doivent être calibrés et revus avant export.")
+    check_pdf_complexity(scene)
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for index, level in enumerate(scene["levels"]):
@@ -276,15 +329,16 @@ def engineering_package(scene, source_directory: Path):
                 if source_path.is_file():
                     archive.writestr(f"originals/level-{index+1}{suffix}", source_path.read_bytes())
         archive.writestr("CFA-nomenclature-cables.xlsx", export_xlsx(scene))
-        archive.writestr("CFA-pre-etude.pdf", export_pdf(scene))
+        archive.writestr("CFA-pre-etude.pdf", export_pdf(scene,overlay))
+        archive.writestr("CFA-devis-XOF.pdf",standalone(scene,quote_pages))
         archive.writestr("scene.json", json.dumps(scene, ensure_ascii=False, indent=2))
         archive.writestr("LIRE-MOI.txt", (
             NOTICE + "\n\n"
             "DXF natif métrique avec blocs provisoires ; fond architectural reconstruit verrouillé, sans XREF. "
             "La bibliothèque CAO société et l’export DWG ne sont pas intégrés. "
             "Les fichiers originaux disponibles sont joints séparément.\n"
-            "Longueurs indicatives : routage vers baie générique, réserves incluses, pénétrations signalées. "
+            "Longueurs indicatives : routage vers baie générique, réserves incluses, traversées de parois signalées. "
             "Les topologies SSI, audio et contrôle d’accès réelles doivent être définies avant exécution.\n"
-            "Le PDF présente une synthèse sans couvertures et une page détaillée par lot.\n"
+            "Le PDF présente une synthèse par niveau, une page par lot et la nomenclature. Le devis en FCFA détaille matériel, pose et étude.\n"
         ))
     return output.getvalue()

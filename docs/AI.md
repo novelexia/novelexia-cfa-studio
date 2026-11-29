@@ -2,7 +2,7 @@
 
 Novelexia CFA Studio supports **OpenAI** and **OpenRouter** through a server-side provider interface. The workspace offers three actions.
 
-1. **Trace a floor.** A vision-capable model proposes room outlines and wall segments from the selected PDF page. The user compares the overlay with the reference and chooses whether to apply it.
+1. **Trace a floor.** A vision-capable model proposes named room outlines, walls, doors, windows, furniture and a legible dimension from the selected PDF page. The user compares the overlay with the reference and chooses whether to apply it.
 2. **Generate or refine an equipment layout.** The engineering engine constructs a baseline for the selected CFA lots. The model proposes bounded equipment moves, rotations and additions. The server validates and measures the proposal, then returns a candidate for visual review. A user must explicitly apply it.
 3. **Review the pre-study.** The model receives an aggregate summary and the user's question, then returns structured observations and recommended checks. This mode does not edit the scene.
 
@@ -67,7 +67,7 @@ To extend the library, add an entry with a stable ID, French title and descripti
 
 ### Floor tracing
 
-The server renders one page from the authenticated user’s stored PDF after explicit consent for that image. Visible room labels, addresses or title blocks on the page are readable by the selected provider. The request includes the rendered page, its selected guidance and any floor note. The server retains the original PDF. The selected model must support both image input and structured JSON output.
+The server renders one page from the authenticated user’s stored PDF after explicit consent for that image. Visible room labels, addresses or title blocks on the page are readable by the selected provider. The request includes the rendered page, its selected guidance and any floor note. The server retains the original PDF. The selected model must support both image input and structured JSON output. Returned geometry is registered to the complete source page. The server matches positioned PDF text to a single room and preserves user-assigned names. A suggested scale stays provisional until confirmed. Each opening and furniture item is individually editable.
 
 ### Technical review
 
@@ -104,7 +104,7 @@ The sequence is explicit and reviewable:
 7. Retain a model refinement only if it improves the chosen measured objective. Otherwise return the deterministic baseline, with the rejected edits and the reason clearly identified.
 8. Display the candidate, differences and measurements. **Apply** is a separate user action; the endpoint neither applies nor saves the candidate.
 
-The current limits are 80 rooms, 600 wall segments, 350 devices and 160 tray segments per active level, with a further wall/cone complexity budget. A proposal can contain at most 120 moves and at most 12 additions; the addition budget is also capped at 15% of the baseline count, rounded up. Additional symbols are limited to room-appropriate RJ45 outlets, Wi-Fi access points, smoke detectors, fixed dome cameras, PIR sensors, ceiling speakers and KNX sensors from the selected lots. Other generated room devices can be moved within their existing room; door-associated devices remain fixed.
+The current limits are 80 rooms, 600 wall segments, 350 devices and 160 tray segments per active level, with a further wall/cone complexity budget. A proposal can contain at most 120 moves and at most 12 additions; the addition budget is also capped at 15% of the baseline count, rounded up. Additional symbols are limited to room-appropriate RJ45 outlets, Wi-Fi access points, smoke detectors, fixed dome cameras, PIR sensors, ceiling speakers KNX sensors, lights, switches and dimmers from the selected lots. Other generated room devices can be moved within their existing room; door-associated devices remain fixed.
 
 ### Measured objectives and limitations
 
@@ -156,9 +156,9 @@ Administrator endpoints are `GET /api/admin/providers` and `PATCH /api/admin/pro
 
 `POST /api/ai/floor-trace` accepts `scene`, `level_id`, `client_revision`, `configuration_revision` and `consent_to_send_page: true`. The active level must reference an owned PDF page. Importing a page or enabling AI incurs no provider request.
 
-The model can propose up to 40 room polygons of up to 32 vertices and 160 straight wall segments. Their coordinates range from 0 to 1000 across the displayed page. The server projects them into the reference image’s position and dimensions at the level’s elevation. It checks bounds, polygon validity and overlaps. It can suggest a use for a closely matching unassigned room. Existing room contours and equipment stay in place.
+The model can propose up to 40 room polygons of up to 32 vertices and 160 straight wall segments, plus as many as 100 doors, 100 windows, 120 furniture footprints and one readable dimension. Their coordinates range from 0 to 1000 across the displayed page. The server projects them into the reference image’s position and dimensions at the level’s elevation. It checks bounds, polygon validity and overlaps. It can suggest a use for a closely matching unassigned room. Existing room contours and equipment stay in place.
 
-The response contains the candidate scene, revision, provider, model, usage, `skills_used` and counts of added rooms, suggested uses, added walls and skipped features. Applying a candidate returns the active level to geometry review. Metric calibration uses a known dimension supplied by the user.
+The response contains the candidate scene, revision, provider, model, usage, `skills_used` and counts for rooms, suggested uses, walls, doors, windows, furniture and skipped features. Applying a candidate returns the active level to geometry review. The user can confirm a suggested dimension or select two points with a known distance.
 
 ### Aggregate review
 
@@ -189,7 +189,7 @@ The response contains the candidate scene, revision, provider, model, usage, `sk
 }
 ```
 
-Finding priorities are `info`, `review` and `important`. The lot is `GENERAL` or one of the nine supported CFA lots. All returned text must be rendered as text, never unsanitized HTML.
+Finding priorities are `info`, `review` and `important`. The lot is `GENERAL` or one of the ten supported technical lots. All returned text must be rendered as text, never unsanitized HTML.
 
 ### Layout proposal
 
@@ -260,7 +260,7 @@ Run from the repository root after installing `backend/requirements-dev.txt`:
 python -m pytest tests/test_ai_provider.py tests/test_ai_plan.py tests/test_ai_api.py -q
 ```
 
-Tests do not need credentials. They verify both API request shapes; refusal, truncation and malformed output; privacy differences between review and planning; a real measured cable reduction; rejection of a coverage regression; preservation of manual placements; all nine lots; consent, authorization, ownership and stale-result rejection. A live provider connection must be configured and tested by the deployment operator before claiming end-to-end model availability.
+Tests do not need credentials. They verify both API request shapes; refusal, truncation and malformed output; privacy differences between review and planning; a real measured cable reduction; rejection of a coverage regression; preservation of manual placements; all ten technical lots; consent, authorization, ownership and stale-result rejection. A live provider connection must be configured and tested by the deployment operator before claiming end-to-end model availability.
 
 ## Official implementation references
 
