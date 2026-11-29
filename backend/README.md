@@ -11,9 +11,9 @@ python -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
 ```
 
-For local HTTP development, export `CFA_PUBLIC_ORIGIN=http://localhost:5173` and `CFA_COOKIE_SECURE=false`, create the first administrator with `python -m backend.server --bootstrap-admin`, then start `python -m backend.server` using the virtual environment's Python. The bootstrap command requires `CFA_ADMIN_EMAIL` and `CFA_ADMIN_PASSWORD`; it refuses to replace an existing active administrator. The [root README](../README.md) includes password prompts and full Docker instructions.
+For local HTTP development, set `CFA_PUBLIC_ORIGIN=http://localhost:5173` and `CFA_COOKIE_SECURE=false`, create the first administrator with `python -m backend.server --bootstrap-admin`, then start `python -m backend.server` using the virtual environment's Python. First creation requires `CFA_ADMIN_EMAIL` and `CFA_ADMIN_PASSWORD`. Once an active administrator exists, bootstrap exits successfully even if those variables have been removed. The [root README](../README.md) includes password prompts and full Docker instructions.
 
-Environment variables are read from the process. Example files document their names and contain no credentials; they are not loaded automatically by Python.
+The CLI and the ASGI application read exported variables first, then fill missing values from `backend/.env` and finally from the repository-root `.env`. An empty assignment counts as a value. The backend finds these files relative to the installation. Restart it to reload a changed file. The example files list the supported variables.
 
 | Variable | Meaning |
 | --- | --- |
@@ -90,7 +90,7 @@ All geometric arrays are XYZ; device positions are `{x,y,z}`. Units are metres, 
 - Room-aware office outlets, indicative AP/detector grids, cameras and PIR, controlled-door equipment, speakers, GTB and AV devices. Room ceiling heights are respected.
 - Shapely polygonization and sampled wall-clipped camera/PIR visibility. Complex partitions and equipment performance require review.
 - NetworkX routing over drawn cable trays with connected same-height intersections. Different-height crossings remain separate without a connecting riser. Takeoffs include device/rack vertical drops and service loop. Missing paths remain unresolved; wall-centreline penetrations are flagged.
-- PDF line/rectangle/quadrilateral extraction plus a raster background for manual tracing. Calibration and review are required. Scanned PDFs do not yet receive automatic OpenCV wall recognition.
+- PDF pages retain a raster background. Simple vector pages also yield candidate line, rectangle and quadrilateral segments. Dense drawings and scans can be traced manually or with the opt-in visual floor trace. Calibration and geometry review precede equipment generation.
 - DXF `$INSUNITS` conversion, selected layers and flattened LINE/POLYLINE/LWPOLYLINE/ARC/CIRCLE candidates. Unknown units require calibration. Native INSERT expansion and semantic door/window recognition remain future work.
 - Optional DWG input via a locally installed ODA converter, bounded by a 90-second conversion timeout. The executable and its system dependencies are not bundled. No real DWG conversion was verified during this iteration.
 
@@ -106,7 +106,7 @@ Company CAD blocks, DWG export and architectural XREF attachment are not impleme
 
 ## AI and validation
 
-The authenticated `/api/ai/settings`, `/api/ai/review` and `/api/ai/plan` endpoints use the same session/CSRF controls. Keys remain on the server; provider/model policies and per-user enablement are separate. Request consent, rate limits, schema checks and stale-response checks precede display/application. See [AI documentation](../docs/AI.md).
+The authenticated `/api/ai/settings`, `/api/ai/floor-trace`, `/api/ai/review` and `/api/ai/plan` endpoints use the same session/CSRF controls. Keys remain on the server; provider/model policies and per-user enablement are separate. Request consent, rate limits, schema checks and stale-response checks precede display/application. See [AI documentation](../docs/AI.md).
 
 ```sh
 backend/.venv/bin/python -m pytest backend/tests tests -q

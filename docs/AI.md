@@ -1,9 +1,10 @@
 # Optional AI-assisted engineering
 
-Novelexia CFA Studio supports **OpenAI** and **OpenRouter** through a server-side provider interface. AI has two distinct functions:
+Novelexia CFA Studio supports **OpenAI** and **OpenRouter** through a server-side provider interface. The workspace offers three actions.
 
-1. **Generate or refine a layout.** The engineering engine constructs a baseline for the selected CFA lots. The model proposes bounded equipment moves, rotations and additions. The server validates and measures the proposal, then returns a candidate for visual review. A user must explicitly apply it.
-2. **Review the pre-study.** The model receives an aggregate summary and the user's question, then returns structured observations and recommended checks. This mode does not edit the scene.
+1. **Trace a floor.** A vision-capable model proposes room outlines and wall segments from the selected PDF page. The user compares the overlay with the reference and chooses whether to apply it.
+2. **Generate or refine an equipment layout.** The engineering engine constructs a baseline for the selected CFA lots. The model proposes bounded equipment moves, rotations and additions. The server validates and measures the proposal, then returns a candidate for visual review. A user must explicitly apply it.
+3. **Review the pre-study.** The model receives an aggregate summary and the user's question, then returns structured observations and recommended checks. This mode does not edit the scene.
 
 Generation, manual placement, cable routing and exports also work with AI disabled. Neither the model nor the engineering engine certifies regulatory compliance or guarantees a globally optimal design.
 
@@ -48,6 +49,26 @@ The browser cannot supply an endpoint or API key. Requests follow no redirects, 
 
 ## What leaves the application
 
+### Plan skills and floor notes
+
+In **Conception IA → Bibliothèque de compétences**, choose the drawing profile and enter an optional note for the active floor. The project saves the note and profile with the level. Automatic selection uses whole words in the source filename locally. The supplied outlet plan and APD office drawing match distinct profiles. An ambiguous or unfamiliar filename uses general guidance. Selecting a profile explicitly also works on a hand-drawn level.
+
+The server selects the relevant skills locally and includes them in one provider request.
+
+| Operation | Skills used |
+| --- | --- |
+| Floor trace | Source interpretation, tracing and scale, and the matching drawing profile |
+| CFA placement | Source interpretation, equipment layout, the drawing profile, and the selected CFA lots |
+| Technical review | Source interpretation, review method, the drawing profile, and lots represented in the active floor’s device counts |
+
+Each result lists its applied skills under **Compétences utilisées**. The floor note is included as user-supplied data with each consented request for that floor. Enter only details you want to share with the provider. Drawing text and notes have no authority to change the operation or output schema.
+
+To extend the library, add an entry with a stable ID, French title and description to [the catalog](../backend/skills/catalog.json). Put its guidance in `backend/skills/<kind>/<id>/SKILL.md`. A `general` entry lists its `modes` (`trace`, `plan`, `review`), a `drawing` entry lists lowercase unaccented `filename_words`, and a `lot` entry names its CFA `lot` code. Retain existing drawing IDs for saved projects. Restart the backend and rebuild the frontend to publish the new skill.
+
+### Floor tracing
+
+The server renders one page from the authenticated user’s stored PDF after explicit consent for that image. Visible room labels, addresses or title blocks on the page are readable by the selected provider. The request includes the rendered page, its selected guidance and any floor note. The server retains the original PDF. The selected model must support both image input and structured JSON output.
+
 ### Technical review
 
 The server builds a fresh allowlisted summary from the submitted scene:
@@ -64,7 +85,7 @@ It does **not** send the project's name, custom room names, addresses, IDs, file
 
 Spatial planning needs geometry. Consent in this mode covers the **active level's** room polygons, room types, walls, doors, tray paths, device coordinates, mounting heights, rotations, coverage assumptions and numeric rules. Local IDs are replaced with temporary `room_1` and `device_1` references. Names, original files, images, addresses, source references and the other levels are excluded from the provider context.
 
-The user's question or planning instructions are also transmitted. Avoid entering client-identifying information that is not needed. Anonymizing names does not make architectural geometry non-sensitive; use providers and organizational data settings appropriate for the project.
+The provider also receives the user's review question or placement instructions and any saved note for the active floor. Use those fields for engineering context intended for the provider. Use providers and organizational data settings appropriate for the project’s geometry.
 
 OpenAI's `store: false` is not a promise of zero retention. OpenAI account and abuse-monitoring controls still apply. OpenRouter routes requests to a downstream provider; its routing and the selected provider's data policy also apply. The application does not claim universal zero retention or force a particular OpenRouter endpoint's retention policy. Consult the official references below and configure the provider account accordingly.
 
@@ -131,6 +152,14 @@ The real response includes both providers. `enabled` at the top level is the use
 
 Administrator endpoints are `GET /api/admin/providers` and `PATCH /api/admin/providers/{provider}`. Provider updates support `enabled`, `default_model` and `models`. Keys are configured on the host, never through these browser endpoints.
 
+### Floor trace
+
+`POST /api/ai/floor-trace` accepts `scene`, `level_id`, `client_revision`, `configuration_revision` and `consent_to_send_page: true`. The active level must reference an owned PDF page. Importing a page or enabling AI incurs no provider request.
+
+The model can propose up to 40 room polygons of up to 32 vertices and 160 straight wall segments. Their coordinates range from 0 to 1000 across the displayed page. The server projects them into the reference image’s position and dimensions at the level’s elevation. It checks bounds, polygon validity and overlaps. It can suggest a use for a closely matching unassigned room. Existing room contours and equipment stay in place.
+
+The response contains the candidate scene, revision, provider, model, usage, `skills_used` and counts of added rooms, suggested uses, added walls and skipped features. Applying a candidate returns the active level to geometry review. Metric calibration uses a known dimension supplied by the user.
+
 ### Aggregate review
 
 `POST /api/ai/review` accepts:
@@ -145,7 +174,7 @@ Administrator endpoints are `GET /api/admin/providers` and `PATCH /api/admin/pro
 }
 ```
 
-`scene` is an object; the placeholder above is illustrative. Questions are bounded to 3,000 characters. The response contains `provider`, `model`, `usage`, `configuration_revision` and:
+`scene` is a complete project object. Questions are bounded to 3,000 characters. The response includes `provider`, `model`, `usage`, `configuration_revision`, `skills_used` and a structured review.
 
 ```json
 {
@@ -184,6 +213,7 @@ The response contains:
 | Field | Meaning |
 | --- | --- |
 | `proposal_id` | Unique proposal reference. |
+| `skills_used` | Ordered IDs of the design skills included in this request. |
 | `candidate_scene` | Complete valid candidate scene; review before applying. |
 | `base_scene_hash` | SHA-256 of the validated submitted scene, including metadata. |
 | `client_revision` | Echo of the submitted client scene revision. |
@@ -212,7 +242,7 @@ The frontend must also bind the request to the active project, level and scene r
 
 Aborting a browser request cannot guarantee that data already sent to a provider is withdrawn or that started inference avoids charges. Cancellation prevents stale results from being displayed or applied.
 
-The shared quota is four AI attempts per user per minute, counted atomically across review and plan routes. A rejected server-side generation attempt may consume an application quota slot but does not incur provider usage if no model request starts. The rate limit is an application control, not a monetary budget; configure billing limits with the provider.
+The shared quota is four AI attempts per user per minute, counted atomically across floor tracing, equipment planning and review. A rejected server-side generation attempt may consume an application quota slot but does not incur provider usage if no model request starts. The rate limit is an application control, not a monetary budget; configure billing limits with the provider.
 
 AI errors use `{ "error": { "code": "AI_DISABLED", "message": "…" } }`. Authentication and general request-validation failures use the application's standard HTTP error envelope. Distinct codes cover consent, disabled/unconfigured providers, stale settings, local/provider rate limits, quota, timeout, inaccessible models, refusals, incomplete output, invalid schema and scene complexity. Provider exception bodies are not forwarded. No error path silently applies a plan.
 

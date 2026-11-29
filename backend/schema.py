@@ -4,9 +4,10 @@ from __future__ import annotations
 import math
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .engine import CATALOG, DEFAULT_RULES, LOTS, poly
+from .plan_skills import drawing_profiles
 
 Coordinate = Annotated[float, Field(ge=-1_000_000, le=1_000_000)]
 Height = Annotated[float, Field(ge=.1, le=100)]
@@ -44,10 +45,13 @@ class Door(Model):
     wall_id: Identifier | None = None
 
 
+RoomType = Literal["UNASSIGNED", "OFFICE", "CORRIDOR", "TECH", "HALL", "MEETING", "OTHER"]
+
+
 class Room(Model):
     id: Identifier
     name: str = Field(min_length=1, max_length=160)
-    type: Literal["UNASSIGNED", "OFFICE", "CORRIDOR", "TECH", "HALL", "MEETING", "OTHER"]
+    type: RoomType
     polygon: list[XYZ] = Field(min_length=3, max_length=2000)
     ceiling_height: Height = 2.8
 
@@ -132,7 +136,17 @@ class Level(Model):
     calibrated: bool = False
     reviewed: bool = False
     source: Source | None = None
+    reference_name: str | None = Field(default=None, min_length=1, max_length=255)
     base_image: BaseImage | None = None
+    ai_profile: str = Field(default="auto", max_length=64)
+    ai_note: str = Field(default="", max_length=1000)
+
+    @field_validator("ai_profile")
+    @classmethod
+    def known_profile(cls, value: str) -> str:
+        if value not in ("auto", "general") and value not in drawing_profiles():
+            raise ValueError("Profil de dessin inconnu.")
+        return value
 
     @model_validator(mode="after")
     def consistent_geometry(self):

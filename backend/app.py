@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import auth, storage
 from .account_routes import router as account_router
+from .config import load_environment
 from .engine import CATALOG, DEFAULT_RULES, LOTS, add, demo, detect_rooms, generate, getlevel, route
 from .exports import engineering_package
 from .ingestion import MAX_UPLOAD_BYTES, import_plan
@@ -80,6 +81,7 @@ class RequestBoundary:
 
 @asynccontextmanager
 async def lifespan(_app):
+    load_environment()
     storage.init_db()
     yield
 
@@ -109,11 +111,6 @@ def operation(job: Job, request: Request, function):
         return function(scene, user)
     except (ValueError, KeyError, TypeError, IndexError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-
-
-def upload_directory(user_id: str) -> Path:
-    # The server generates account IDs; request JSON can never choose a storage path.
-    return storage.data_dir() / "uploads" / user_id
 
 
 @app.get("/health")
@@ -172,7 +169,7 @@ async def api_import(request: Request, file: UploadFile = File(...), page: int =
     if not 1 <= page <= 1000 or len(layers) > 4000:
         raise HTTPException(422, "Options d’import invalides.")
     try:
-        result = await run_in_threadpool(import_plan, raw, file.filename or "", upload_directory(user["id"]), page, layers)
+        result = await run_in_threadpool(import_plan, raw, file.filename or "", storage.upload_directory(user["id"]), page, layers)
         source = result["level"]["source"]
         with storage.connect() as db:
             db.execute("INSERT INTO uploads(source_id,user_id,extension,created_at) VALUES(?,?,?,?)",
@@ -186,7 +183,7 @@ async def api_import(request: Request, file: UploadFile = File(...), page: int =
 @app.post("/api/engine/export", include_in_schema=False)
 @app.post("/api/export")
 def api_export(job: Job, request: Request):
-    content = operation(job, request, lambda scene, user: engineering_package(scene, upload_directory(user["id"])))
+    content = operation(job, request, lambda scene, user: engineering_package(scene, storage.upload_directory(user["id"])))
     return Response(content, media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="CFA-engineering-package.zip"', "Cache-Control": "no-store",
     })

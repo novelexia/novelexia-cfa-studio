@@ -7,15 +7,33 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bundle = await build({
-  stdin: { contents: "export * from './lib/scene'; export * from './lib/routing'; export * from './lib/dxf-import'; export * from './lib/validation'; export * from './lib/export';", resolveDir: root, loader: 'ts' },
+  stdin: { contents: "export * from './lib/scene'; export * from './lib/routing'; export * from './lib/dxf-import'; export * from './lib/validation'; export * from './lib/plan-skills'; export * from './lib/export';", resolveDir: root, loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, routeScene, importReviewDxf, parseScene, reviewDxf, scheduleCsv } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
+const { LOTS, DEFAULT_RULES, blankLevel, point, deviceAt, demoScene, generate, coveragePolygon, routeScene, importReviewDxf, parseScene, suggestedProfile, reviewDxf, scheduleCsv } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text + '\n//# sourceURL=novelexia-domain-bundle.mjs').toString('base64'));
 const sceneFor = level => ({ schema_version: '0.1', project_id: 'test-project', name: 'Technical review', scale_px_per_meter: 50, coordinate_system: 'metres_x_right_y_down_z_up', rules: structuredClone(DEFAULT_RULES), levels: [level] });
 const add = (level, symbol, x, y, angle = 0, generated = false, room = null) => { const device = deviceAt(level, symbol, x, y, angle, generated, room); level.devices.push(device); return device; };
 const room = (id = 'r1', type = 'OFFICE', ceiling = 2.8) => ({ id, name: 'Local', type, ceiling_height: ceiling, polygon: [point(0, 0), point(10, 0), point(10, 6), point(0, 6)] });
 const lineDxf = units => `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n${units}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALLS\n10\n1000\n20\n2000\n30\n300\n11\n5000\n21\n2000\n31\n300\n0\nENDSEC\n0\nEOF\n`;
 
+
+test('floor context supports legacy projects, reference suggestions and explicit profiles', () => {
+  const scene = sceneFor(blankLevel());
+  const level = scene.levels[0];
+  assert.doesNotThrow(() => parseScene(scene));
+  assert.equal(suggestedProfile('002-Studio_APD-Bureaux.pdf').id, 'office-apd');
+  assert.equal(suggestedProfile('RDC PRISE-Model.pdf').id, 'outlet-overlay');
+  assert.equal(suggestedProfile('Bureaux-Prises.pdf'), undefined);
+  assert.equal(suggestedProfile('surprise.pdf'), undefined);
+  level.ai_profile = 'office-apd';
+  level.ai_note = 'Vérifier les ateliers.\nConfirmer les postes.';
+  assert.deepEqual(parseScene(JSON.parse(JSON.stringify(scene))).levels[0], level);
+  level.ai_profile = '../custom';
+  assert.throws(() => parseScene(scene), /profil de dessin/);
+  level.ai_profile = 'general';
+  level.ai_note = 'x'.repeat(1001);
+  assert.throws(() => parseScene(scene), /note du niveau/);
+});
 
 test('all nine lots generate deterministically while preserving manual devices and input', () => {
   const scene = demoScene(), level = scene.levels[0], manual = add(level, 'BULLET', 2, 3, 120);

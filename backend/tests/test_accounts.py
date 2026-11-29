@@ -69,8 +69,21 @@ def test_anonymous_has_no_access_and_cannot_bootstrap(database):
         assert browser.post("/api/account/bootstrap", json={"email": EMAIL, "password": PASSWORD}).status_code in (404, 405)
         assert browser.post("/api/account/login", json={"email": EMAIL, "password": "wrong"}).status_code == 401
         assert browser.post("/api/account/login", json={"email": "missing@example.test", "password": PASSWORD}).status_code == 401
-    with pytest.raises(ValueError, match="administrateur"):
-        auth.bootstrap_admin("someone@example.test", PASSWORD)
+
+
+def test_bootstrap_keeps_existing_account_and_skips_credential_checks(database, monkeypatch):
+    with storage.connect() as db:
+        before = dict(db.execute("SELECT * FROM users").fetchone())
+
+    def unexpected_hash(_):
+        pytest.fail("A skipped bootstrap must not hash a password")
+
+    monkeypatch.setattr(auth, "hash_password", unexpected_hash)
+    assert auth.bootstrap_admin("", "", "") is None
+    assert auth.bootstrap_admin("someone@example.test", PASSWORD) is None
+    with storage.connect() as db:
+        assert [dict(row) for row in db.execute("SELECT * FROM users")] == [before]
+        assert db.execute("SELECT COUNT(*) FROM audit_events WHERE event='admin.bootstrap'").fetchone()[0] == 1
 
 
 def test_cookie_hashing_and_session_revocation(admin):

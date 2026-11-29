@@ -1,0 +1,127 @@
+[
+  {
+    "id": "evidence",
+    "kind": "general",
+    "title": "Sources et hypothèses",
+    "description": "Distinguer les faits, les hypothèses et les points à vérifier.",
+    "modes": [
+      "trace",
+      "plan",
+      "review"
+    ]
+  },
+  {
+    "id": "floor-geometry",
+    "kind": "general",
+    "title": "Tracé et échelle",
+    "description": "Lire les contours et les ouvertures dans le repère de la feuille.",
+    "modes": [
+      "trace"
+    ]
+  },
+  {
+    "id": "equipment-layout",
+    "kind": "general",
+    "title": "Implantation et câblage",
+    "description": "Comparer les placements autorisés à la proposition du moteur CFA.",
+    "modes": [
+      "plan"
+    ]
+  },
+  {
+    "id": "technical-review",
+    "kind": "general",
+    "title": "Revue de pré-étude",
+    "description": "Interpréter les quantités et préparer les vérifications sur site.",
+    "modes": [
+      "review"
+    ]
+  },
+  {
+    "id": "outlet-overlay",
+    "kind": "drawing",
+    "title": "Plan de prises sur fond architectural",
+    "description": "Distinguer murs, symboles électriques et mobilier sur un plan de prises.",
+    "filename_words": [
+      "prise",
+      "prises",
+      "outlet",
+      "outlets"
+    ]
+  },
+  {
+    "id": "office-apd",
+    "kind": "drawing",
+    "title": "Plan APD de bureaux",
+    "description": "Lire les locaux, les cotations et le mobilier d’un plateau de bureaux.",
+    "filename_words": [
+      "bureau",
+      "bureaux",
+      "office",
+      "offices"
+    ]
+  },
+  {
+    "id": "vdi",
+    "kind": "lot",
+    "lot": "VDI",
+    "title": "VDI et réseaux",
+    "description": "Vérifier prises de données, baies et hypothèses de couverture Wi-Fi."
+  },
+  {
+    "id": "ssi",
+    "kind": "lot",
+    "lot": "SSI",
+    "title": "Sécurité incendie",
+    "description": "Distinguer détection, alarme et données à valider pour chaque local."
+  },
+  {
+    "id": "cctv",
+    "kind": "lot",
+    "lot": "CCTV",
+    "title": "Vidéosurveillance",
+    "description": "Vérifier le champ utile, les masques et le respect des zones privées."
+  },
+  {
+    "id": "access-control",
+    "kind": "lot",
+    "lot": "CTRL_ACCES",
+    "title": "Contrôle d’accès",
+    "description": "Coordonner les équipements avec les portes contrôlées et leurs usages."
+  },
+  {
+    "id": "intrusion",
+    "kind": "lot",
+    "lot": "INTRUSION",
+    "title": "Détection intrusion",
+    "description": "Vérifier le type de détecteur, les ouvrants et les conditions de pose."
+  },
+  {
+    "id": "pa",
+    "kind": "lot",
+    "lot": "SONO",
+    "title": "Sonorisation",
+    "description": "Relier couverture indicative, hauteur de pose et contrôles acoustiques."
+  },
+  {
+    "id": "gtb",
+    "kind": "lot",
+    "lot": "GTB",
+    "title": "Gestion technique du bâtiment",
+    "description": "Vérifier zones de régulation, mesures et interfaces techniques."
+  },
+  {
+    "id": "av",
+    "kind": "lot",
+    "lot": "AV",
+    "title": "Audiovisuel",
+    "description": "Coordonner écrans, microphones et points de raccordement en réunion."
+  },
+  {
+    "id": "intercom",
+    "kind": "lot",
+    "lot": "INTERPHONIE",
+    "title": "Interphonie",
+    "description": "Associer les platines d’entrée aux postes de réception prévus."
+  }
+]

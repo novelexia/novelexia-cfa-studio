@@ -10,6 +10,7 @@ RUN pip install -r backend/requirements.txt \
     && mkdir -p -m 0700 /var/lib/novelexia-cfa \
     && chown cfa:cfa /var/lib/novelexia-cfa
 COPY backend/*.py ./backend/
+COPY backend/skills ./backend/skills
 USER 10001:10001
 ENV CFA_DATA_DIR=/var/lib/novelexia-cfa \
     CFA_PUBLIC_ORIGIN=https://cfa-studio.novelexia.com \

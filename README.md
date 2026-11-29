@@ -20,7 +20,7 @@ Source: [novelexia/novelexia-cfa-studio](https://github.com/novelexia/novelexia-
 | Engineering export | Layered native-block DXF, XLSX equipment/cable schedules, vector PDF, scene JSON and available original source files in a ZIP |
 | User workspace | Password sign-in, profile/password management, private project list, optimistic save revisions and a browser draft |
 | Administration | Provision users, copy one-time activation links, change roles/availability, inspect service status and manage provider/model policies |
-| Optional AI | OpenAI or OpenRouter; technical review and scored plan proposals with explicit comparison and application |
+| Optional AI | Reviewable floor traces from PDF pages, CFA equipment proposals and technical review through OpenAI or OpenRouter, with per-floor profiles, notes and a library of design skills |
 
 Automatic placement is a **pre-study aid**. The rule defaults and provisional symbols require project-specific engineering review; no output is a certificate of fire-safety, radio, acoustic or installation compliance. The exact engineering limitations are documented in [backend/README.md](backend/README.md).
 
@@ -38,7 +38,7 @@ python -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
 ```
 
-The native Python process reads exported environment variables; it does not automatically load a dotenv file. For a local session, set these in the terminal that starts the backend:
+The native backend loads `backend/.env` and the repository-root `.env` at startup, including the bootstrap command. Exported variables have highest priority, followed by `backend/.env` and then the root file. For local HTTP, set the public origin and cookie mode in your shell or dotenv file.
 
 ```sh
 export CFA_PUBLIC_ORIGIN=http://localhost:5173
@@ -56,7 +56,7 @@ backend/.venv/bin/python -m backend.server --bootstrap-admin
 unset CFA_ADMIN_PASSWORD CFA_ADMIN_EMAIL
 ```
 
-Bootstrap refuses to run when an active administrator already exists. There is no default password, anonymous registration or browser endpoint that grants administrator access.
+Bootstrap exits successfully when an active administrator already exists, even after you remove the bootstrap credentials. Repeated calls preserve the account and password. Additional accounts are managed in the administrator console.
 
 Start the backend, then start Vite in a second terminal:
 
@@ -122,9 +122,13 @@ AI starts disabled at both the administrator and user levels. There are three re
 
 Keys are never accepted in the browser or stored in project JSON. `AI_ENABLED` and the model environment variables seed policies only when the database is created; later policy changes use the administrator console. A configured indicator confirms the presence of a credential, not successful billing/model access.
 
-**Proposer une implantation** builds bounded engineering candidates, evaluates available geometry/coverage/routing metrics and uses the selected model to produce a structured recommendation. The user inspects the proposal, compares it with the current scene and chooses whether to apply it. The model does not execute arbitrary geometry instructions. Technical review remains available as a separate action. Manual devices are preserved; stale proposals are rejected after edits or configuration changes.
+Use **Importer un plan** to choose a PDF page and its destination level. Choose **Ajouter un niveau…** to create a separate floor. Dense drawings and scans open as reference backgrounds.
 
-The data sent differs by action: technical review sends an allowlisted summary; planning sends the sanitized metric geometry and candidate metrics needed for that proposal. Source drawings, embedded images and filenames are omitted. A selected provider still processes submitted data under its own policies. No provider is called automatically when the editor loads. See [AI data flow and configuration](docs/AI.md).
+In **Conception IA → Bibliothèque de compétences**, check the drawing profile and add an optional note for that floor. The Studio selects guidance for the operation, drawing type and relevant CFA lots. Each result shows the skills used.
+
+In **Conception IA → Plan d’étage**, enable assistance, select a vision-capable model and consent to sending the displayed page. **Proposer le tracé du niveau** overlays suggested walls and room contours on the reference. Compare the proposal with **Plan actuel**, then apply it to the selected floor. Calibrate against a known dimension and review the room uses, walls and openings.
+
+In **Lots CFA**, select the trades and request an equipment layout for that floor. This sends the anonymized geometry and compares the model’s edits with the engineering baseline. Technical review sends an aggregate summary. Only the floor-tracing action sends a rendered page, including any visible labels and title block. [AI data flow and configuration](docs/AI.md)
 
 ## Verification
 

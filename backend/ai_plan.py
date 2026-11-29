@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from .ai_provider import AIError
+from .ai_provider import AIError, object_schema
 from .engine import CATALOG, DEFAULT_RULES, LOTS, add, coverage_points, generate, getlevel, poly, route, wall_lines
 from .schema import validate_scene
 
@@ -73,29 +73,24 @@ class ReviewOutput(StrictOutput):
     limitations: list[str] = Field(max_length=12)
 
 
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "object", "properties": properties,
-            "required": list(properties), "additionalProperties": False}
-
-
 # The portable provider schema intentionally uses a small JSON Schema subset.
 # Local Pydantic models enforce all size, finiteness, enum and semantic bounds.
-PLAN_SCHEMA = _object({
+PLAN_SCHEMA = object_schema({
     "summary": {"type": "string"},
-    "moves": {"type": "array", "items": _object({
+    "moves": {"type": "array", "items": object_schema({
         "device_ref": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
         "rotation_deg": {"type": "number"}, "reason": {"type": "string"},
     })},
-    "additions": {"type": "array", "items": _object({
+    "additions": {"type": "array", "items": object_schema({
         "symbol_code": {"type": "string"}, "room_ref": {"type": "string"},
         "x": {"type": "number"}, "y": {"type": "number"},
         "rotation_deg": {"type": "number"}, "reason": {"type": "string"},
     })},
     "checks": {"type": "array", "items": {"type": "string"}},
 })
-REVIEW_SCHEMA = _object({
+REVIEW_SCHEMA = object_schema({
     "summary": {"type": "string"},
-    "findings": {"type": "array", "items": _object({
+    "findings": {"type": "array", "items": object_schema({
         "priority": {"type": "string", "enum": ["info", "review", "important"]},
         "lot": {"type": "string", "enum": ["GENERAL", *LOTS]},
         "observation": {"type": "string"}, "recommended_check": {"type": "string"},

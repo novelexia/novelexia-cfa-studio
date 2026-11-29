@@ -6,6 +6,7 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 COPY components ./components
 COPY lib ./lib
+COPY backend/skills/catalog.json ./backend/skills/catalog.json
 COPY public ./public
 RUN npm run build
 
@@ -21,6 +22,7 @@ RUN pip install -r backend/requirements.txt \
     && mkdir -p -m 0700 /var/lib/novelexia-cfa \
     && chown cfa:cfa /var/lib/novelexia-cfa
 COPY backend/*.py ./backend/
+COPY backend/skills ./backend/skills
 COPY --from=frontend /app/dist ./dist
 USER 10001:10001
 ENV CFA_DATA_DIR=/var/lib/novelexia-cfa \

@@ -189,6 +189,46 @@ def test_vector_pdf_and_raster_fallback(client):
     assert "manuellement" in result.json()["notes"][-1]
 
 
+@pytest.mark.parametrize("one_path", [True, False])
+def test_dense_pdf_keeps_whole_page_without_partial_geometry(one_path, tmp_path, monkeypatch):
+    from backend import ingestion
+    monkeypatch.setattr(ingestion, "MAX_SEGMENTS", 4)
+    with fitz.open() as document:
+        document.new_page()
+        page = document.new_page(width=200, height=100)
+        shape = page.new_shape()
+        for y in range(10, 90, 10):
+            shape.draw_line((10, y), (90, y))
+            if not one_path:
+                shape.finish()
+        shape.finish()
+        shape.commit()
+        raw = document.tobytes()
+    result = import_plan(raw, "floors.pdf", tmp_path, 2)
+    level = result["level"]
+    assert level["source"]["page"] == 2
+    assert (tmp_path / (level["source"]["id"] + ".pdf")).read_bytes() == raw
+    assert level["base_image"]["width"] == 10 and level["base_image"]["height"] == 5
+    assert level["base_image"]["data"].startswith("data:image/png;base64,")
+    assert level["architecture"] == {"walls": [], "doors": [], "rooms": []}
+    assert level["calibrated"] is False and level["reviewed"] is False
+    assert "fond de plan" in result["notes"][0]
+
+
+def test_pdf_with_too_many_candidate_rooms_still_imports(tmp_path):
+    with fitz.open() as document:
+        page = document.new_page(width=600, height=600)
+        shape = page.new_shape()
+        for index in range(501):
+            x, y = index % 25 * 22, index // 25 * 22
+            shape.draw_rect(fitz.Rect(x, y, x + 18, y + 18))
+        shape.finish()
+        shape.commit()
+        result = import_plan(document.tobytes(), "details.pdf", tmp_path)
+    assert result["level"]["base_image"]["data"].startswith("data:image/png;base64,")
+    assert result["level"]["architecture"] == {"rooms": [], "walls": [], "doors": []}
+
+
 def test_unsupported_dwg_and_invalid_signature(client, monkeypatch):
     monkeypatch.delenv("ODA_CONVERTER", raising=False)
     result = client.post("/api/import", files={"file": ("plan.dwg", b"AC1032\0test")})

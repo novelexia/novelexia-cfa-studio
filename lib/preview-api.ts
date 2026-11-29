@@ -14,7 +14,10 @@ function initial():PreviewState {
 }
 let state=initial();
 try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Array.isArray(saved.users)&&Array.isArray(saved.projects)&&Array.isArray(saved.providers)&&saved.ai)state=saved;}catch{/* A corrupt isolated demo store can be reset safely. */}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch{/* The demonstration remains usable in memory. */}}
+function persist(snapshot=state){
+ try{localStorage.setItem(KEY,JSON.stringify(snapshot));return true;}
+ catch{return false;}
+}
 function response(data:unknown,status=200){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});}
 function fail(message:string,status=400){return response({error:{code:'DEMO_MODE',message}},status);}
 function session(){return {user:state.signedIn?state.users[0]:null,csrf_token:state.signedIn?'isolated-preview-token':null,preview:true};}
@@ -41,7 +44,15 @@ export function installPreviewAPI(){
    if(method==='GET'&&id){const project=state.projects.find(p=>p.scene.project_id===id);return project?response(project):fail('Projet introuvable.',404);}
    if(method==='GET')return response({projects:state.projects.map(p=>({project_id:p.scene.project_id,name:p.scene.name,revision:p.revision,updated_at:p.updated_at}))});
    if(method==='POST'){
-    try{const scene=parseScene(body.scene),existing=state.projects.find(p=>p.scene.project_id===scene.project_id);if((existing?.revision||0)!==body.expected_revision)return fail('Le projet a été modifié. Rouvrez la dernière version avant d’enregistrer.',409);const item={scene:clone(scene),revision:(existing?.revision||0)+1,updated_at:new Date().toISOString()};state.projects=state.projects.filter(p=>p.scene.project_id!==scene.project_id);state.projects.unshift(item);persist();return response({revision:item.revision,project_id:scene.project_id});}catch(e){return fail(e instanceof Error?e.message:'Projet invalide.');}
+    try{
+     const scene=parseScene(body.scene), existing=state.projects.find(p=>p.scene.project_id===scene.project_id);
+     if((existing?.revision||0)!==body.expected_revision)return fail('Le projet a été modifié. Rouvrez la dernière version avant d’enregistrer.',409);
+     const item={scene:clone(scene),revision:(existing?.revision||0)+1,updated_at:new Date().toISOString()};
+     const next={...state,projects:[item,...state.projects.filter(p=>p.scene.project_id!==scene.project_id)]};
+     if(!persist(next))return fail('Stockage du navigateur indisponible. Exportez le projet complet en JSON pour conserver vos plans.',507);
+     state=next;
+     return response({revision:item.revision,project_id:scene.project_id});
+    }catch(e){return fail(e instanceof Error?e.message:'Projet invalide.');}
    }
   }
   if(path==='/api/admin/overview')return response({users:state.users.length,active_users:state.users.filter(u=>u.active).length,projects:state.projects.length,providers_configured:0});

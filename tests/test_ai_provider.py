@@ -30,7 +30,7 @@ def response(provider="openai", value=None):
             "usage": {"prompt_tokens": 41, "completion_tokens": 23, "total_tokens": 64}}
 
 
-def invoke(monkeypatch, provider="openai", *, body=None, status=200, prefs=None, config=None):
+def invoke(monkeypatch, provider="openai", *, body=None, status=200, prefs=None, config=None, image=None):
     monkeypatch.setenv(PROVIDERS[provider]["key_env"], "test-key-never-used-outside-mock")
     calls = []
 
@@ -40,7 +40,7 @@ def invoke(monkeypatch, provider="openai", *, body=None, status=200, prefs=None,
 
     result = asyncio.run(request_json(prefs or preferences(provider), config or policy(provider),
                                      instructions="French technical review", context={"counts": {"CCTV": 3}},
-                                     schema=REVIEW_SCHEMA, schema_name="test_review", transport=transport))
+                                     schema=REVIEW_SCHEMA, schema_name="test_review", image=image, transport=transport))
     return result, calls
 
 
@@ -62,6 +62,21 @@ def test_fixed_endpoint_key_stays_in_header_and_schema_is_strict(monkeypatch, pr
         assert payload["response_format"]["json_schema"]["strict"] is True
         assert payload["response_format"]["json_schema"]["schema"] == REVIEW_SCHEMA
     assert result.usage == {"input_tokens": 41, "output_tokens": 23, "total_tokens": 64}
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter"])
+def test_visual_trace_attaches_one_rendered_image(monkeypatch, provider):
+    image = "data:image/png;base64,aW1hZ2U="
+    _, calls = invoke(monkeypatch, provider, image=image)
+    payload = calls[0][2]
+    if provider == "openai":
+        text, picture = payload["input"][0]["content"]
+        assert text["type"] == "input_text"
+        assert picture == {"type": "input_image", "image_url": image, "detail": "high"}
+    else:
+        text, picture = payload["messages"][1]["content"]
+        assert text["type"] == "text"
+        assert picture == {"type": "image_url", "image_url": {"url": image}}
 
 
 @pytest.mark.parametrize("failure", ["user_off", "admin_off", "no_key", "invalid_model"])

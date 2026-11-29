@@ -1,4 +1,5 @@
 import { CATALOG, LOTS, ROOM_TYPES, DEFAULT_RULES, type Point3, type Scene } from './scene';
+import { knownProfile } from './plan-skills';
 
 type RecordValue = Record<string, unknown>;
 const own = (value: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(value, key);
@@ -121,7 +122,10 @@ export function parseScene(input: unknown): Scene {
     if (!finite(level.elevation_z, -1000, 10000) || !height(level.default_ceiling_height)
       || typeof level.calibrated !== 'boolean' || typeof level.reviewed !== 'boolean') fail('hauteurs ou état du niveau');
     validateSource(level.source);
+    if (level.reference_name != null && !text(level.reference_name, 1, 255)) fail('nom du plan de référence');
     validateBaseImage(level.base_image);
+    if (level.ai_profile !== undefined && !knownProfile(level.ai_profile)) fail('profil de dessin');
+    if (level.ai_note !== undefined && (typeof level.ai_note !== 'string' || [...level.ai_note].length > 1000)) fail('note du niveau');
     const architecture = record(level.architecture, 'architecture');
     const walls = entities(architecture.walls, 5000, 'de murs');
     const rooms = entities(architecture.rooms, 500, 'de locaux');

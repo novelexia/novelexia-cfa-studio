@@ -12,10 +12,18 @@ from . import auth, storage
 from .ai_plan import (LIMITATIONS, PLAN_INSTRUCTIONS, PLAN_SCHEMA, REVIEW_INSTRUCTIONS,
                       REVIEW_SCHEMA, finish_plan, prepare_plan, review_context, validate_model_output)
 from .ai_provider import AIError, ensure_available, public_provider, request_json
+from .engine import getlevel
+from .floor_trace import TRACE_INSTRUCTIONS, TRACE_SCHEMA, add_trace, owned_page_image
+from .plan_skills import select_skills
 from .schema import Scene
 
 router = APIRouter(prefix="/api/ai", tags=["Optional AI assistance"])
 PRIVATE_HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+OPERATIONS = {
+    "trace": (TRACE_INSTRUCTIONS, TRACE_SCHEMA, "novelexia_floor_trace"),
+    "plan": (PLAN_INSTRUCTIONS, PLAN_SCHEMA, "novelexia_cfa_plan"),
+    "review": (REVIEW_INSTRUCTIONS, REVIEW_SCHEMA, "novelexia_cfa_review"),
+}
 
 
 class Input(BaseModel):
@@ -45,6 +53,14 @@ class PlanRequest(Input):
     client_revision: int = Field(ge=0)
     configuration_revision: int = Field(ge=0)
     consent: bool = False
+
+
+class TraceRequest(Input):
+    scene: Scene
+    level_id: str = Field(min_length=1, max_length=96)
+    client_revision: int = Field(ge=0)
+    configuration_revision: int = Field(ge=0)
+    consent_to_send_page: bool = False
 
 
 def settings_for(user_id: str):
@@ -107,6 +123,16 @@ def _still_current(request, user, preferences, policy):
     ensure_available(current, current_policy)
 
 
+async def _consult(mode, preferences, policy, level, context, *, lots=(), image=None):
+    instructions, schema, schema_name = OPERATIONS[mode]
+    guidance, skills_used = select_skills(mode, level, lots)
+    if note := level["ai_note"].strip():
+        context = {**context, "floor_note": note}
+    result = await request_json(preferences, policy, instructions=instructions + "\n\n" + guidance,
+                                context=context, image=image, schema=schema, schema_name=schema_name)
+    return result, skills_used
+
+
 @router.post("/review")
 async def review(request: Request, job: ReviewRequest):
     user = auth.require_mutation(request)
@@ -118,12 +144,12 @@ async def review(request: Request, job: ReviewRequest):
             raise AIError("AI_INPUT", "Renseignez une question pour la revue technique.")
         preferences, policy = _start(user, job.configuration_revision, job.consent)
         context = review_context(scene, job.level_id, job.question.strip())
-        result = await request_json(preferences, policy, instructions=REVIEW_INSTRUCTIONS, context=context,
-                                    schema=REVIEW_SCHEMA, schema_name="novelexia_cfa_review")
+        result, skills = await _consult("review", preferences, policy, getlevel(scene, job.level_id), context,
+                                       lots=context["summary"]["device_counts_by_lot"])
         _still_current(request, user, preferences, policy)
         output = validate_model_output("review", result.data)
         output["limitations"] = list(dict.fromkeys([*output["limitations"], LIMITATIONS[0], LIMITATIONS[1]]))
-        return JSONResponse({"review": output, "provider": result.provider, "model": result.model,
+        return JSONResponse({"review": output, "provider": result.provider, "model": result.model, "skills_used": skills,
                              "usage": result.usage, "configuration_revision": preferences["revision"]},
                             headers=PRIVATE_HEADERS)
     except AIError as error:
@@ -143,16 +169,40 @@ async def plan(request: Request, job: PlanRequest):
         prepared = await run_in_threadpool(prepare_plan, scene, job.level_id,
                                           job.lots, job.objective, job.instructions.strip())
         _still_current(request, user, preferences, policy)
-        result = await request_json(preferences, policy, instructions=PLAN_INSTRUCTIONS, context=prepared.context,
-                                    schema=PLAN_SCHEMA, schema_name="novelexia_cfa_plan")
+        result, skills = await _consult("plan", preferences, policy, getlevel(scene, job.level_id),
+                                       prepared.context, lots=prepared.lots)
         _still_current(request, user, preferences, policy)
         output = validate_model_output("plan", result.data)
         response = await run_in_threadpool(finish_plan, prepared, output, job.client_revision)
         _still_current(request, user, preferences, policy)
-        response.update(provider=result.provider, model=result.model, usage=result.usage,
+        response.update(provider=result.provider, model=result.model, usage=result.usage, skills_used=skills,
                         configuration_revision=preferences["revision"])
         return JSONResponse(response, headers=PRIVATE_HEADERS)
     except AIError as error:
         return failure(error)
     except (ValueError, KeyError) as error:
         return failure(AIError("AI_INPUT", "Niveau ou données de pré-étude invalides."))
+
+
+@router.post("/floor-trace")
+async def floor_trace(request: Request, job: TraceRequest):
+    user = auth.require_mutation(request)
+    try:
+        scene = job.scene.model_dump(mode="json")
+        if not storage.sources_owned(scene, user["id"]):
+            raise AIError("AI_SOURCE_ACCESS", "Une source de ce projet n’appartient pas à votre compte.", 403)
+        level = getlevel(scene, job.level_id)
+        preferences, policy = _start(user, job.configuration_revision, job.consent_to_send_page)
+        image = await run_in_threadpool(owned_page_image, level, storage.upload_directory(user["id"]))
+        _still_current(request, user, preferences, policy)
+        result, skills = await _consult("trace", preferences, policy, level, {"task": "trace_floor"}, image=image)
+        _still_current(request, user, preferences, policy)
+        response = await run_in_threadpool(add_trace, scene, level, result.data)
+        _still_current(request, user, preferences, policy)
+        response.update(provider=result.provider, model=result.model, client_revision=job.client_revision, skills_used=skills,
+                        configuration_revision=preferences["revision"], usage=result.usage)
+        return JSONResponse(response, headers=PRIVATE_HEADERS)
+    except AIError as error:
+        return failure(error)
+    except (KeyError, ValueError):
+        return failure(AIError("AI_INPUT", "Niveau ou géométrie de la proposition invalide."))

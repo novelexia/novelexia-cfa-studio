@@ -148,19 +148,21 @@ def end_session(request: Request, response: Response) -> None:
     response.delete_cookie(COOKIE_NAME, path="/", secure=cookie_secure(), httponly=True, samesite="lax")
 
 
-def bootstrap_admin(email: str, password: str, display_name: str = "Administration Novelexia") -> dict:
-    """Explicit host-side initialization; never called by an HTTP route."""
-    email = normalize_email(email)
-    encoded = hash_password(password)
-    name = display_name.strip()
-    if not name or len(name) > 100:
-        raise ValueError("Nom invalide.")
+def bootstrap_admin(email: str, password: str, display_name: str = "Administration Novelexia") -> dict | None:
+    """Create the first usable administrator, or return None on subsequent runs."""
     with storage.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM users WHERE role='admin' AND active=1 AND password_hash IS NOT NULL").fetchone():
-            raise ValueError("Un administrateur actif existe déjà. Utilisez la console d’administration.")
+            return None
+        if not email or not password:
+            raise ValueError("Renseignez CFA_ADMIN_EMAIL et CFA_ADMIN_PASSWORD pour créer le premier administrateur.")
+        email = normalize_email(email)
+        name = display_name.strip()
+        if not name or len(name) > 100:
+            raise ValueError("Nom invalide.")
         if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise ValueError("Cette adresse existe déjà ; aucune réinitialisation implicite n’est autorisée.")
+        encoded = hash_password(password)
         identifier = secrets.token_hex(16)
         now = storage.now_iso()
         db.execute("INSERT INTO users(id,email,display_name,role,password_hash,active,created_at,updated_at) VALUES(?,?,?,'admin',?,1,?,?)",

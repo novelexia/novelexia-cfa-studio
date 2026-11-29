@@ -29,6 +29,11 @@ def data_dir() -> Path:
     return Path(os.environ.get("CFA_DATA_DIR") or Path(__file__).resolve().parent / ".data").resolve()
 
 
+def upload_directory(user_id: str) -> Path:
+    # The server generates account IDs; request JSON can never choose a storage path.
+    return data_dir() / "uploads" / user_id
+
+
 def database_path() -> Path:
     return Path(os.environ.get("CFA_DATABASE_PATH") or data_dir() / "studio.sqlite3").resolve()
 

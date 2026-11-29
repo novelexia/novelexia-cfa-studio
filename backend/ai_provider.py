@@ -37,6 +37,11 @@ class AIError(Exception):
         self.code, self.message, self.status = code, message, status
 
 
+def object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties,
+            "required": list(properties), "additionalProperties": False}
+
+
 def valid_model_id(value: Any) -> bool:
     return isinstance(value, str) and MODEL_ID.fullmatch(value) is not None
 
@@ -104,7 +109,7 @@ async def _http_transport(url: str, headers: dict[str, str], payload: dict[str, 
         raise AIError("AI_CONNECTION", "Connexion au fournisseur impossible.", 502) from error
 
 
-def _raise_status(status: int, body: Any) -> None:
+def _raise_status(status: int, body: Any, *, visual: bool = False) -> None:
     # Provider messages can contain prompt content or credentials: never forward them.
     error = body.get("error", {}) if isinstance(body, dict) else {}
     code = str(error.get("code", "")) if isinstance(error, dict) else ""
@@ -115,6 +120,8 @@ def _raise_status(status: int, body: Any) -> None:
     if status == 429:
         raise AIError("AI_PROVIDER_RATE", "Limite temporaire du fournisseur atteinte. Réessayez plus tard.", 429)
     if status in (400, 404, 422):
+        if visual:
+            raise AIError("AI_MODEL_UNAVAILABLE", "Vérifiez que le modèle choisi accepte les images et les réponses JSON structurées.", 502)
         raise AIError("AI_MODEL_UNAVAILABLE", "Le modèle est indisponible ou ne prend pas en charge la sortie JSON structurée demandée.", 502)
     if not 200 <= status < 300:
         raise AIError("AI_PROVIDER_ERROR", "Le fournisseur n’a pas pu traiter la demande.", 502)
@@ -190,7 +197,7 @@ def _unique_object(pairs):
 
 async def request_json(preferences: dict[str, Any], policy: dict[str, Any], *,
                        instructions: str, context: dict[str, Any], schema: dict[str, Any],
-                       schema_name: str, transport: Transport | None = None) -> ProviderResult:
+                       schema_name: str, image: str | None = None, transport: Transport | None = None) -> ProviderResult:
     """Invoke one fixed provider endpoint. Caller validates semantic output."""
     ensure_available(preferences, policy)
     provider, model = preferences["provider"], preferences["model"]
@@ -201,21 +208,28 @@ async def request_json(preferences: dict[str, Any], policy: dict[str, Any], *,
     headers = {"Authorization": "Bearer " + os.environ[definition["key_env"]].strip(),
                "Content-Type": "application/json"}
     if provider == "openai":
+        parts = [{"type": "input_text", "text": content}]
+        if image is not None:
+            parts.append({"type": "input_image", "image_url": image, "detail": "high"})
         payload = {
             "model": model, "store": False, "max_output_tokens": 6000,
             "instructions": instructions,
-            "input": [{"role": "user", "content": [{"type": "input_text", "text": content}]}],
+            "input": [{"role": "user", "content": parts}],
             "text": {"format": {"type": "json_schema", "name": schema_name, "strict": True, "schema": schema}},
         }
     else:
+        user_content = content if image is None else [
+            {"type": "text", "text": content},
+            {"type": "image_url", "image_url": {"url": image}},
+        ]
         payload = {
             "model": model, "max_tokens": 6000,
-            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": content}],
+            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": user_content}],
             "response_format": {"type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}},
             "provider": {"require_parameters": True},
         }
     status, body = await (transport or _http_transport)(definition["endpoint"], headers, payload)
-    _raise_status(status, body)
+    _raise_status(status, body, visual=image is not None)
     if not isinstance(body, dict):
         raise AIError("AI_OUTPUT", "Réponse du modèle invalide.", 502)
     raw = _openai_text(body) if provider == "openai" else _openrouter_text(body)
