@@ -156,6 +156,15 @@ backend/.venv/bin/python -m pytest backend/tests tests -q
 npm run build
 ```
 
+The Chromium layout tests exercise independent sidebar scrolling, the footer and the inspector toggle at desktop, tablet and phone sizes.
+
+```sh
+npx playwright install --with-deps --only-shell chromium
+npm run test:layout
+```
+
+To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable path.
+
 CI installs Python dependencies before JavaScript tests so that the browser-DXF round-trip audit runs. Provider tests use injected responses and test credentials; they do not call a paid model. [Validation record](docs/VALIDATION.md).
 
 ## Code map
