@@ -1,122 +1,247 @@
-# Optional AI assistance
+# Optional AI-assisted engineering
 
-CFA Studio can request a French technical review through the OpenAI Responses API. AI is advisory. It does not change the scene, place devices, draw cable routes or certify a project. Those features continue to work independently of AI.
+Novelexia CFA Studio supports **OpenAI** and **OpenRouter** through a server-side provider interface. AI has two distinct functions:
 
-## Activation
+1. **Generate or refine a layout.** The engineering engine constructs a baseline for the selected CFA lots. The model proposes bounded equipment moves, rotations and additions. The server validates and measures the proposal, then returns a candidate for visual review. A user must explicitly apply it.
+2. **Review the pre-study.** The model receives an aggregate summary and the user's question, then returns structured observations and recommended checks. This mode does not edit the scene.
 
-The Sites application has two independent controls:
+Generation, manual placement, cable routing and exports also work with AI disabled. Neither the model nor the engineering engine certifies regulatory compliance or guarantees a globally optimal design.
 
-1. Deployment capability: `AI_ENABLED=true` plus `OPENAI_API_KEY` configured in the server's secret settings.
-2. Each authenticated user's preference: **Assistance IA**, off initially. Enabling the preference alone sends no project data and makes no model request.
+## Activation and provider settings
 
-`OPENAI_MODEL` sets the initial model for a new preference record. The default is `gpt-6.2-sol`; the initial allowed list is `gpt-6.2-sol` and `gpt-6.2-astra`. Available model access still depends on the connected OpenAI project. API usage is billed to that project's key. No key has been installed by this repository, and tests do not make paid requests.
+AI is **off by default**. An actual request needs all of the following:
 
-Use the Sites secret configuration for hosted credentials; local environment files must be untracked. Never put `OPENAI_API_KEY` in a `NEXT_PUBLIC_*`/`VITE_*` variable, project JSON, browser storage, Git, screenshot or client bundle. The settings API exposes only whether a server key is present, never its value. A configured status does not claim that the key, model access or billing has been live-tested.
+- An authenticated, active user and a valid same-origin CSRF-protected request.
+- The provider enabled by an administrator, with a server API key configured.
+- The user's **Assistance IA** preference enabled and an authorized model selected.
+- Explicit consent for the data transmitted in that individual operation.
 
-Safe configuration names (values below are defaults/placeholders, not credentials):
+Enabling a preference, opening the panel or changing a model does not contact any provider. Calls start only when the user submits a review or generates a proposal. There are no automatic paid retries and no fallback to another provider without user selection.
+
+Operator environment variables:
 
 ```dotenv
+# Initial policy only, used when the database is created.
 AI_ENABLED=false
-OPENAI_MODEL=gpt-6.2-sol
+
 OPENAI_API_KEY=
+OPENAI_MODEL=gpt-6.2-sol
+
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=openai/gpt-5.2
 ```
 
-For Sites, use the supported OpenAI Developers key-creation or connection workflow and save the resulting key as a runtime secret. A deployment without that setup remains useful with AI disabled. Do not make the AI endpoint public to work around authentication.
+After initialization, the administrator's saved provider policy is authoritative. Restarting with a different `AI_ENABLED` value does not silently override it. Use the administration page to enable or disable an existing provider. Removing its server key also prevents new calls.
 
-## Data sent on an explicit review
+The initial OpenAI model list contains `gpt-6.2-sol` and `gpt-6.2-astra`. The initial OpenRouter model is `openai/gpt-5.2`. These are initial configuration choices, not a guarantee of access or pricing. Administrators can maintain up to 30 model identifiers per provider, including models offered by other vendors through OpenRouter. The selected endpoint must support the strict JSON schema requested by this application. Models without that capability produce a clear error; the application does not accept unconstrained free text as a plan.
 
-Submitting an AI question sends the question and an aggregate summary of the active level:
+Use your deployment's secret management for API keys. Never put a key in a `VITE_*` variable, browser storage, project JSON, Git, screenshots or a client bundle. The application exposes only whether a key exists. A **configured** badge does not mean its validity, billing or model access has been tested. Usage is charged to the configured provider account. Repository tests use mock transports and never make paid calls.
 
-- Room types, counts and areas; floor and ceiling elevations; calibration/review status.
+The provider addresses are fixed in server code:
+
+| Provider | Protocol | Endpoint |
+| --- | --- | --- |
+| OpenAI | Responses | `https://api.openai.com/v1/responses` |
+| OpenRouter | Chat Completions | `https://openrouter.ai/api/v1/chat/completions` |
+
+The browser cannot supply an endpoint or API key. Requests follow no redirects, use a 90-second timeout, a maximum 6,000 output tokens, bounded response bytes and no tools. OpenAI requests use `store: false`. OpenRouter requests use `provider.require_parameters: true` so routing requires support for the requested parameters. Responses from either provider still undergo local validation.
+
+## What leaves the application
+
+### Technical review
+
+The server builds a fresh allowlisted summary from the submitted scene:
+
+- Calibration and geometry review status; floor elevation and default ceiling height.
+- Room counts and areas grouped by room type.
 - Device counts by known lot and catalog symbol.
-- Total estimated cable length, unrouted count and penetrations needing review.
-- The preliminary numeric rule assumptions and known engine limitations.
+- Existing estimated cable totals, unrouted equipment and penetrations flagged for review.
+- Numeric rule assumptions and stated engine limitations.
 
-The server reconstructs that summary from an allowlist. Custom project/room names, addresses, original plan filenames, source-file references, coordinate arrays, arbitrary metadata, API keys and base64 previews are excluded. It does not send a PDF, DWG, image or any attached file to the model. The question is user-entered text, so do not type client details that are not needed. The browser should remove original source/background fields before posting large scenes to the app API; the request body is capped at 1.5 MB.
+It does **not** send the project's name, custom room names, addresses, IDs, filenames, source references, coordinate arrays, original plan files, background images or arbitrary metadata. Existing cable values in review mode are supplied estimates, not a new geometric audit. The model is explicitly told that it has not seen the plan.
 
-OpenAI requests use `store: false`, no tools, a bounded response and strict JSON Structured Outputs. `store: false` is **not** a promise of zero retention: applicable provider abuse-monitoring and account data controls still apply. See the official data documentation below.
+### Layout generation or refinement
+
+Spatial planning needs geometry. Consent in this mode covers the **active level's** room polygons, room types, walls, doors, tray paths, device coordinates, mounting heights, rotations, coverage assumptions and numeric rules. Local IDs are replaced with temporary `room_1` and `device_1` references. Names, original files, images, addresses, source references and the other levels are excluded from the provider context.
+
+The user's question or planning instructions are also transmitted. Avoid entering client-identifying information that is not needed. Anonymizing names does not make architectural geometry non-sensitive; use providers and organizational data settings appropriate for the project.
+
+OpenAI's `store: false` is not a promise of zero retention. OpenAI account and abuse-monitoring controls still apply. OpenRouter routes requests to a downstream provider; its routing and the selected provider's data policy also apply. The application does not claim universal zero retention or force a particular OpenRouter endpoint's retention policy. Consult the official references below and configure the provider account accordingly.
+
+The local database stores user preferences and request counters. The AI routes do not store model conversations, provider response content or candidate geometry. Applying and saving a candidate uses the normal project workflow.
+
+## How plan proposals are evaluated
+
+The sequence is explicit and reviewable:
+
+1. Validate the submitted scene. Require a calibrated level, reviewed geometry and assigned room types.
+2. Generate the selected lots with the deterministic CFA engine, preserving manual placements and devices in unselected lots. This is the comparison baseline. Cable estimates are recalculated.
+3. Send the anonymized active-level context and the selected objective—**balanced**, **coverage** or **cabling**—to the chosen provider.
+4. Accept only structured moves, rotations and bounded additions. Reject arbitrary scene patches, unknown fields, non-finite coordinates and oversized output.
+5. Validate every edit against room containment, catalog/lot eligibility, wall-distance requirements for wall equipment, opening clearance and minimum 0.15 m equipment spacing. Manual devices, door-associated devices, device heights, catalog definitions, walls, rooms and trays cannot be changed by the model.
+6. Recompute cable routes and sampled geometric coverage. Compare the complete candidate with the baseline. Reject proposals that reduce a room's coverage beyond the small numerical tolerance, increase unrouted devices or add wall penetrations requiring review.
+7. Retain a model refinement only if it improves the chosen measured objective. Otherwise return the deterministic baseline, with the rejected edits and the reason clearly identified.
+8. Display the candidate, differences and measurements. **Apply** is a separate user action; the endpoint neither applies nor saves the candidate.
+
+The current limits are 80 rooms, 600 wall segments, 350 devices and 160 tray segments per active level, with a further wall/cone complexity budget. A proposal can contain at most 120 moves and at most 12 additions; the addition budget is also capped at 15% of the baseline count, rounded up. Additional symbols are limited to room-appropriate RJ45 outlets, Wi-Fi access points, smoke detectors, fixed dome cameras, PIR sensors, ceiling speakers and KNX sensors from the selected lots. Other generated room devices can be moved within their existing room; door-associated devices remain fixed.
+
+### Measured objectives and limitations
+
+Coverage is measured per eligible room and per supported lot, then averaged across those lots. CCTV/PIR cones are sampled and clipped by actual wall segments. Circle and acoustic footprints are geometric approximations. Coverage is not a detector compliance calculation, an RF heat map, an acoustic simulation, a pixel-density analysis or an assurance of camera identification performance.
+
+The quality gate does not permit a coverage loss greater than 0.01 percentage point in an SSI room or 0.20 percentage point in other evaluated rooms. These tolerances accommodate numerical approximations; they are not regulatory tolerances.
+
+The coverage objective requires more than 0.05 percentage point improvement in the aggregate geometric indicator. The cabling objective requires at least 0.10 m shorter measured cable length without reducing the routed-device count. Balanced selection uses coverage gain plus a small relative cable-length benefit, penalized for additional devices. The interface exposes the measurements rather than calling the result the best possible design.
+
+Lengths use the existing tray graph, vertical drops and configured service loops. The current engine routes cable-bearing devices to a rack; dedicated SSI loop topology, power budgets, circuit separation, cable capacity and each trade's installation rules still require engineering work. A proposal never deletes baseline devices to manufacture a cable-length improvement. Recalculation can update cable estimates on manual devices while preserving their placement and properties.
 
 ## API contract
 
-All endpoints require the Site's ChatGPT identity. Configuration and rate-limit rows are scoped to the stable authenticated user ID. PATCH and POST additionally require the request's Origin to match the Site. API responses use `Cache-Control: private, no-store`.
+All routes require a Novelexia account session. PATCH and POST require the deployment's permitted `Origin` and the session's `X-CSRF-Token`. Responses use `Cache-Control: private, no-store`. Referenced uploaded sources must belong to the authenticated user.
+
+### Preferences
 
 `GET /api/ai/settings` returns:
 
 ```json
 {
   "enabled": false,
-  "configured": false,
-  "available": false,
   "provider": "openai",
   "model": "gpt-6.2-sol",
-  "configuration_revision": 0,
-  "allowed_models": ["gpt-6.2-sol", "gpt-6.2-astra"]
+  "revision": 0,
+  "ready": false,
+  "max_requests_per_minute": 4,
+  "providers": [
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "enabled": false,
+      "configured": false,
+      "default_model": "gpt-6.2-sol",
+      "models": ["gpt-6.2-sol", "gpt-6.2-astra"],
+      "revision": 0
+    }
+  ]
 }
 ```
 
-- `enabled`: saved per-user preference.
-- `configured`: a non-empty server key exists (not a live validation result).
-- `available`: the deployment capability is enabled and a key is configured.
-- An actual review requires all three. Deterministic actions do not.
+The real response includes both providers. `enabled` at the top level is the user preference; `enabled` inside a provider is the administrator policy. `ready` requires the user preference, provider policy, a key and an authorized model. It is not a live health check.
 
-`PATCH /api/ai/settings` accepts `enabled` (boolean) and/or `model` (one allowed model). Every successful mutation increments `configuration_revision`, including a disable/re-enable cycle. It does not contact OpenAI.
+`PATCH /api/ai/settings` accepts a nonempty subset of `enabled`, `provider` and `model`. Switching provider without specifying a model selects that provider's administrator-defined default. Every successful update increments the user revision, including a disable/re-enable cycle.
+
+Administrator endpoints are `GET /api/admin/providers` and `PATCH /api/admin/providers/{provider}`. Provider updates support `enabled`, `default_model` and `models`. Keys are configured on the host, never through these browser endpoints.
+
+### Aggregate review
 
 `POST /api/ai/review` accepts:
 
 ```json
 {
-  "scene": { "levels": [], "rules": {} },
+  "scene": "<complete valid scene object>",
   "level_id": "RDC",
   "question": "Quels points dois-je vérifier avant de poursuivre ?",
-  "share_summary": true,
-  "configuration_revision": 1
+  "configuration_revision": 1,
+  "consent": true
 }
 ```
 
-The scene above is a shape illustration; a real request needs an existing level with architecture and devices. Questions are bounded to 3,000 characters. The endpoint returns provider/model/revision metadata, token usage when supplied by OpenAI, and a `review` object:
+`scene` is an object; the placeholder above is illustrative. Questions are bounded to 3,000 characters. The response contains `provider`, `model`, `usage`, `configuration_revision` and:
 
 ```json
 {
-  "summary": "…",
-  "findings": [
-    { "priority": "review", "lot": "VDI", "observation": "…", "recommended_check": "…" }
-  ],
-  "questions": ["…"],
-  "limitations": ["…"]
+  "review": {
+    "summary": "…",
+    "findings": [
+      {"priority": "review", "lot": "VDI", "observation": "…", "recommended_check": "…"}
+    ],
+    "questions": ["…"],
+    "limitations": ["…"]
+  }
 }
 ```
 
-The accepted finding priorities are `info`, `review` and `important`. Lot is `GENERAL` or one of the nine CFA lots. No patch, command, executable content or certification field is accepted. Render text as text, never unsanitized HTML.
+Finding priorities are `info`, `review` and `important`. The lot is `GENERAL` or one of the nine supported CFA lots. All returned text must be rendered as text, never unsanitized HTML.
 
-Errors have `{ "error": { "code": "AI_DISABLED", "message": "…" } }`. Config missing/disabled, invalid user input, authentication, rate limit, provider authentication, inaccessible model, budget/quota, timeout, refusal, incomplete output and schema failure are distinguishable. Provider exception text is never forwarded. There are no automatic paid retries.
+### Layout proposal
 
-## Disabling and project changes
+`POST /api/ai/plan` accepts:
 
-The server rereads the user's configuration after the provider returns and discards output if the feature was disabled, changed model, or had its revision changed. The UI must abort its fetch and invalidate pending results when the toggle is off, the active project/level changes, the scene is edited or a newer request starts. A generation counter prevents a late response from repainting a disabled panel.
+```json
+{
+  "scene": "<complete valid scene object>",
+  "level_id": "RDC",
+  "lots": ["VDI", "SSI", "CCTV"],
+  "objective": "balanced",
+  "instructions": "Améliorer la couverture et limiter les longueurs de câble.",
+  "client_revision": 12,
+  "configuration_revision": 1,
+  "consent": true
+}
+```
 
-Cancellation does not guarantee that already transmitted data is withdrawn or that an already started provider request will not incur usage. It ensures CFA Studio does not display or apply stale output.
+The response contains:
 
-The server allows four reviews per user per minute using an atomic D1 upsert. Preferences and counters contain no API keys, architectural geometry, source files or model conversation content.
+| Field | Meaning |
+| --- | --- |
+| `proposal_id` | Unique proposal reference. |
+| `candidate_scene` | Complete valid candidate scene; review before applying. |
+| `base_scene_hash` | SHA-256 of the validated submitted scene, including metadata. |
+| `client_revision` | Echo of the submitted client scene revision. |
+| `requires_review` | Always `true`. |
+| `selection` | `model_refinement` or `deterministic_baseline`. |
+| `selection_reason` | Server explanation of the comparison result. |
+| `summary`, `model_checks` | Model text; advisory and untrusted. |
+| `accepted_ai_changes` | Count of model edits retained in the final candidate. |
+| `changes` | Add/move/remove differences between the original and final candidate, with `rules` or `model` attribution. |
+| `rejected_changes` | References and reasons for rejected or non-retained model edits. |
+| `metrics.before` | Recomputed estimates for the submitted scene. |
+| `metrics.baseline` | Recomputed deterministic-baseline estimates. |
+| `metrics.proposed` | Estimates for the final reviewable candidate. |
+| `evaluated_model_metrics` | Estimates for the model's evaluated candidate, even when not retained. |
+| `provider`, `model`, `usage` | Actual requested provider/model and token usage if returned. |
+| `configuration_revision` | User settings revision used for the request. |
+| `limitations` | Server-authored engineering limitations. |
 
-## Code and tests
+Each metrics object contains `device_count`, `cable_length_m`, `routed_count`, `unrouted_count`, `penetration_count`, `coverage_percent` and `coverage_by_lot`. A change is `{action, device_id, lot, symbol_code, from, to, source}`; `from` and `to` are poses `{x,y,z,rotation_deg}` or `null` for additions/removals. Baseline regeneration can remove obsolete generated equipment; the model itself has no delete operation.
 
-- `lib/ai/core.mjs`: allowlisted summary, provider adapter, output schema and error mapping. Provider fetch is injectable for tests; importing the module performs no I/O.
-- `lib/ai/store.ts`: D1 preferences, revision and request limit.
-- `lib/ai/http.ts`: identity, same-origin checks, bounded JSON, private responses.
-- `app/api/ai/*`: hosted API routes.
-- `tests/ai-provider.test.mjs`: ten mocked-provider tests covering off-by-default, no provider traffic when off, summary privacy, unchanged scene, request shape, stale output, refusal/error handling and cancellation.
+## Stale results, errors and limits
 
-Run `node --test tests/ai-provider.test.mjs`. The initial release's AI connection lives in the Sites/Worker application; the Python engineering backend does not need an OpenAI key for geometry/import/export. Deployment of a separate Python provider adapter is an independent integration, not an implicit connection from the preview to a local computer.
+The server checks user/provider activation and the user configuration revision before requesting a model. It checks the session and both user/provider configuration again after the call and after proposal evaluation. Disabling AI, changing a model, changing an administrator policy or revoking the session discards in-flight output.
+
+The frontend must also bind the request to the active project, level and scene revision. It must clear pending proposals on edits, project changes, provider/model changes or deactivation, and refuse **Apply** if the current scene revision differs from the submitted one. The server's base hash supports provenance; it is not a substitute for the frontend's revision guard. Applying a plan is a local scene operation followed by the normal explicit save workflow.
+
+Aborting a browser request cannot guarantee that data already sent to a provider is withdrawn or that started inference avoids charges. Cancellation prevents stale results from being displayed or applied.
+
+The shared quota is four AI attempts per user per minute, counted atomically across review and plan routes. A rejected server-side generation attempt may consume an application quota slot but does not incur provider usage if no model request starts. The rate limit is an application control, not a monetary budget; configure billing limits with the provider.
+
+AI errors use `{ "error": { "code": "AI_DISABLED", "message": "…" } }`. Authentication and general request-validation failures use the application's standard HTTP error envelope. Distinct codes cover consent, disabled/unconfigured providers, stale settings, local/provider rate limits, quota, timeout, inaccessible models, refusals, incomplete output, invalid schema and scene complexity. Provider exception bodies are not forwarded. No error path silently applies a plan.
+
+## Implementation and verification
+
+- `backend/ai_provider.py`: fixed endpoints, request formatting, secret handling, output parsing and sanitized errors.
+- `backend/ai_plan.py`: allowlisted summaries, anonymized geometry context, model-output schemas, deterministic validation and objective comparison.
+- `backend/ai_api.py`: session/CSRF, settings, consent, ownership, rate and revision gates.
+- `backend/storage.py`: durable per-user preferences and administrator provider policies.
+- `tests/test_ai_provider.py`, `tests/test_ai_plan.py`, `tests/test_ai_api.py`: injected provider responses, geometry, privacy, activation and stale-response checks.
+
+Run from the repository root after installing `backend/requirements-dev.txt`:
+
+```bash
+python -m pytest tests/test_ai_provider.py tests/test_ai_plan.py tests/test_ai_api.py -q
+```
+
+Tests do not need credentials. They verify both API request shapes; refusal, truncation and malformed output; privacy differences between review and planning; a real measured cable reduction; rejection of a coverage regression; preservation of manual placements; all nine lots; consent, authorization, ownership and stale-result rejection. A live provider connection must be configured and tested by the deployment operator before claiming end-to-end model availability.
 
 ## Official implementation references
 
-Verified 29 November 2026:
+API shapes and structured-output behavior reviewed on 29 November 2026:
 
-- Responses API: https://developers.openai.com/api/reference/resources/responses/methods/create
-- Structured Outputs: https://developers.openai.com/api/docs/guides/structured-outputs
-- GPT-6.2 Sol: https://developers.openai.com/api/docs/models/gpt-6.2-sol
-- API data controls: https://developers.openai.com/api/docs/guides/your-data
-- Provider error codes: https://developers.openai.com/api/docs/guides/error-codes
-- Server key guidance: https://developers.openai.com/api/docs/guides/production-best-practices
+- [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+- [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
+- [OpenAI production guidance](https://developers.openai.com/api/docs/guides/production-best-practices)
+- [OpenRouter API overview](https://openrouter.ai/docs/api/reference/overview)
+- [OpenRouter Structured Outputs](https://openrouter.ai/docs/guides/features/structured-outputs)
+- [OpenRouter provider selection](https://openrouter.ai/docs/guides/routing/provider-selection)
 
-The default model supports Responses and Structured Outputs. No temperature or model-specific reasoning-effort parameter is sent, so switching between the allowed models does not inject unsupported tuning values.
+The application sends no temperature or model-specific reasoning settings. Administrator-selected models must support the chosen API protocol and structured output. OpenRouter can route the same model to different endpoints; its parameter-routing filter and local output validation are both necessary.

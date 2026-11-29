@@ -1,29 +1,62 @@
 # CFA Studio architecture
 
-## Runtime boundaries
+## Runtime
 
-The Sites application hosts React and the server-side Worker routes. Its default review engine executes deterministic TypeScript geometry in the browser. D1 stores project snapshots and user AI preferences, keyed by the authenticated stable ChatGPT user ID. Project writes compare the previously read revision atomically; conflicts are surfaced for reopening, never silently overwritten.
+The production application is a React 19/TypeScript SPA built with Vite and a Python 3.12/FastAPI server at the same origin. FastAPI serves `dist`, protected application APIs and the geometry/file engine. A trusted HTTPS reverse proxy exposes `cfa-studio.novelexia.com`; links to the company use `https://novelexia.com`.
 
-The optional Python process owns Shapely, NetworkX, ezdxf, PyMuPDF, OpenPyXL and ReportLab. The server-configured `CFA_BACKEND_URL` activates same-origin proxy operations. This process needs its own HTTPS host, secret and persistent upload volume. ODA is an optional separately installed executable, not part of the Worker bundle.
+```mermaid
+flowchart TD
+    UI["React workspace and account/admin views"] --> API["FastAPI · sessions, CSRF, ownership"]
+    API --> DB["SQLite · accounts, projects, policies"]
+    API --> CAD["Geometry and CAD/PDF/XLSX engine"]
+    CAD --> DATA["Private original-file storage"]
+    API --> AI["Optional OpenAI/OpenRouter adapters"]
+```
 
-OpenAI is a third independent integration. It runs only in the Worker. The deterministic engine has no AI dependency. The `provider` adapter, input summary and output schema are separated from UI state so another provider can be added deliberately with equivalent validation. No configurable arbitrary external URL is accepted from browser users.
+The API-only container is available for a separately served same-origin frontend. The default compose service contains both parts, publishes only a loopback port and mounts one durable data volume. It runs as UID/GID `10001` with a read-only application filesystem and temporary storage under `/tmp`. The operator provisions DNS, TLS, hosting, backups and monitoring.
+
+## Frontend
+
+`src/main.tsx` selects the studio, project dashboard, account, administrator and activation views. The account gate resolves the current session before protected screens appear. API requests use same-origin credentials; mutations attach the in-memory CSRF token returned by account endpoints. Password/activation forms clear credentials after use. Activation removes the one-time token from browser history after success.
+
+The editor renders a code-native SVG scene with metric geometry, device symbols, overlays and screen-space pan/zoom. Canvas state, undo history, imported JSON and proposal drafts are validated. The equipment schedule provides a keyboard-accessible way to inspect/select devices. Panels use bounded flex/grid layouts so their own scroll areas do not enlarge the CAD viewport. Fonts and identity assets are bundled locally.
+
+A user's working browser draft is distinct from an explicitly saved server snapshot. Draft storage is scoped to the user ID; local storage is not encrypted and is not a backup. Account/project switches discard pending AI results. The optional `VITE_VISUAL_PREVIEW=1` build is isolated interface demonstration mode; normal builds require real account APIs.
+
+## Authentication and authorization
+
+There is no public sign-up or automatic first-admin route. A host-side CLI creates the initial administrator once. Later accounts are provisioned by an administrator and activated through a single-use 48-hour token. Tokens are random and hashed at rest; the administrator copies the link to share it separately.
+
+Passwords use salted scrypt. Eight-hour session tokens are random, hashed at rest and stored in HttpOnly, host-only, SameSite=Lax cookies with Secure enabled in production. Login/activation require an allowed Origin. Authenticated changes require Origin plus a CSRF token. Password changes revoke previous sessions and rotate the current one; account disablement and role changes revoke sessions immediately.
+
+Administrative actions require a server-verified admin role. UI visibility is not an authorization boundary. A member cannot alter provider policy, provision accounts or promote themselves. Administrator access does not grant cross-account project or upload access. Login and activation attempts are rate-limited; basic account/admin changes create audit records without secrets.
+
+## Persistence
+
+`storage.py` initializes SQLite with foreign keys, WAL, bounded lock waits and transactional writes. Tables hold users, sessions, invitations, projects, original upload ownership, per-user AI preferences, administrator provider policies, rate counts and basic audit events.
+
+Projects use `(user_id,project_id)` as the primary key. Saves compare `expected_revision` inside a write transaction; stale saves return 409. Revisions provide optimistic concurrency, not an immutable history of every previous version. Saved scene JSON is capped at 12 MiB. Original architectural files are stored under a server-generated user directory and addressed by opaque source ID/extension. All referring projects, geometry operations and exports check ownership.
+
+`CFA_DATA_DIR` must be durable. The default container volume stores both SQLite and original uploads. Copy a consistent database backup plus corresponding files; do not copy only an active main SQLite file while ignoring its WAL. Retention, recovery tools, larger-scale database/object storage and background jobs are future operational work. This release does not use PostgreSQL/PostGIS or Celery/Redis.
 
 ## Geometry contract
 
-`schema_version: "0.1"` stores metres, X right/Y down, Z up. Levels carry absolute floor elevation. Walls, room vertices, doors and cable trays contain XYZ arrays. Devices carry absolute XYZ, relative mounting height and ceiling height. DXF export flips Y and plan orientation while preserving Z.
+`schema_version: "0.1"` stores metres, X right/Y down, Z up. Levels carry absolute elevation. Wall endpoints, room polygons, doors and trays store XYZ; devices store absolute position and relative mounting/ceiling heights. DXF export flips Y and plan orientation while preserving Z. This contract can support a future 3D renderer; no 3D viewport is included now.
 
-Generation requires calibrated and reviewed geometry and qualified rooms. Regeneration replaces auto-generated devices only in selected lots; manual symbols survive. Editing invalidates cable results. Different-elevation tray crossings are not graph connections without a real connecting riser.
+Generation requires calibrated, reviewed geometry and qualified rooms. Regeneration preserves manual devices and replaces only generated devices in requested lots. Changes invalidate cable calculations. The tray graph supports same-height intersections and explicit risers; projected crossings at different elevations are disconnected. Cable metrics include physical XYZ path length and service loop, with unresolved routes and penetrations surfaced for review.
 
-The current generators are preliminary. Destination racks represent routing endpoints, not validated SSI loop controllers, audio electrical circuits or industrial protocols. Coverage circles are geometric annotations, not radio/acoustic/photometric simulations. Complex concave spaces, door swings and installation constraints require manual engineering review.
+Coverage and placement rules are preliminary. The system does not establish normative SSI compliance, model actual radio/acoustic propagation or validate every circuit/controller topology. Manufacturer data, room use, applicable standards and installation constraints require competent engineering review.
 
-## Persistence and privacy
+## AI proposal flow
 
-The browser retains a working draft in local storage. It is tied to that browser, not a cloud backup; export JSON or explicitly save the project. D1 cloud records are authenticated and user-scoped. A project JSON may contain a raster background; the save endpoint has a 1.5 MB cap and offers local export when exceeded.
+AI lives in the Python service and is independent of deterministic operation. OpenAI uses the Responses API; OpenRouter uses its chat-completions endpoint. Fixed HTTPS adapters accept administrator-approved model IDs and server-only keys, never a browser-supplied endpoint or secret.
 
-AI preferences contain only enabled/model/revision metadata. Rate-limit rows count requests, not conversations. Provider request construction removes drawing sources, images, filenames, names and exact coordinates. No model content is persisted by the application. `store:false` is used with OpenAI; provider account data controls still apply.
+A request requires an enabled provider policy, a configured credential, enabled user preferences, an allowed model, explicit per-request consent and an available rate-limit slot. Preference/policy revisions and the session are rechecked before and after provider work. Disabling prevents new calls and suppresses stale results; it cannot withdraw data already transmitted or guarantee cancellation of provider billing.
 
-## Sites iterations
+Review sends a bounded technical summary. Planning builds and scores bounded candidates, sends sanitized metric geometry and candidate information, validates structured model output, and returns a comparison-ready scene. Original documents, embedded images, filenames and personal labels are removed from provider context. Provider/model choice and returned usage are visible; no provider request is made on page load. The user reviews and explicitly applies a plan. The application does not claim a globally optimal or automatically compliant design.
 
-Keep `.openai/hosting.json` bound to this CFA Studio Site. The marketing website is a separate project. Build and publish the same committed source state, then verify the returned deployment status. GitHub and Sites source remotes are independent: do not claim that pushing Sites automatically creates or updates the user's GitHub repository.
+See [AI.md](AI.md) for exact request contracts, limits, failure behavior and provider references.
 
-The build uses bundled fonts and code-native vector drawings, so no externally loaded illustrative image is required for the editor. Respect reduced motion and preserve keyboard access through the equipment table and property fields.
+## Evolution
+
+Async imports/exports, external durable object storage and a PostgreSQL/PostGIS migration should follow measured plan sizes and deployment load. Real CAD block mapping, DWG round-trips, richer room recognition and project-approved engineering rules precede execution-plan claims. A later 3D viewport can reuse the current scene without changing its coordinate semantics.

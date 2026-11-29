@@ -1,0 +1,34 @@
+name: novelexia-cfa-studio
+services:
+  studio:
+    image: novelexia-cfa-studio:0.3.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      CFA_PUBLIC_ORIGIN: ${CFA_PUBLIC_ORIGIN:-https://cfa-studio.novelexia.com}
+      CFA_COOKIE_SECURE: "true"
+      CFA_ALLOWED_ORIGINS: ""
+      CFA_DATA_DIR: /var/lib/novelexia-cfa
+      CFA_FRONTEND_DIST: /srv/cfa/dist
+      AI_ENABLED: ${AI_ENABLED:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-5.2}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - cfa-data:/var/lib/novelexia-cfa
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  cfa-data:

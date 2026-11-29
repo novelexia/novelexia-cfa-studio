@@ -12,4 +12,4 @@ The supplied identity is authoritative. Use the original vectors in `public/bran
 - Device-system colors may identify CFA lots. Keep the main actions orange and the application chrome navy/white.
 - Preserve aspect ratio with an intact `viewBox`; favor SVG on the website and in engineering-adjacent UI.
 
-These files were recovered byte-for-byte from the current approved Novelexia Sites source. Visual brand changes need a user-requested design iteration; routine product implementation must reuse the identity.
+These files were recovered byte-for-byte from the approved Novelexia brand assets. Visual brand changes need a user-requested design iteration; routine product implementation must reuse the identity.

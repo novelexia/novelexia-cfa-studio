@@ -27,10 +27,17 @@ def scene():
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
-    monkeypatch.delenv("CFA_BACKEND_TOKEN", raising=False)
-    import backend.app as module
-    monkeypatch.setattr(module, "DATA", tmp_path)
-    return TestClient(app)
+    from backend.auth import bootstrap_admin
+    monkeypatch.setenv("CFA_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("CFA_DATABASE_PATH", raising=False)
+    monkeypatch.setenv("CFA_COOKIE_SECURE", "false")
+    monkeypatch.setenv("CFA_PUBLIC_ORIGIN", "http://testserver")
+    bootstrap_admin("engine@example.test", "unit-test-password-2026", "Engine tests")
+    with TestClient(app, headers={"Origin": "http://testserver"}) as browser:
+        response = browser.post("/api/account/login", json={"email": "engine@example.test", "password": "unit-test-password-2026"})
+        assert response.status_code == 200
+        browser.headers["X-CSRF-Token"] = response.json()["csrf_token"]
+        yield browser
 
 
 def test_demo_xyz_and_schema(scene):
@@ -191,14 +198,12 @@ def test_unsupported_dwg_and_invalid_signature(client, monkeypatch):
     assert result.status_code == 422
 
 
-def test_service_token_guard_and_public_health(client, scene, monkeypatch):
-    monkeypatch.setenv("CFA_BACKEND_TOKEN", "unit-test-token-never-production")
+def test_session_guard_and_public_health(client, scene):
     assert client.get("/health").status_code == 200
+    assert client.get("/api/bootstrap").status_code == 200
+    client.cookies.clear()
     assert client.get("/api/bootstrap").status_code == 401
     assert client.get("/api/bootstrap", headers={"Authorization": "Bearer wrong"}).status_code == 401
-    response = client.get("/api/bootstrap", headers={"Authorization": "Bearer unit-test-token-never-production"})
-    assert response.status_code == 200
-    assert "unit-test-token" not in response.text
     assert client.post("/api/generate", json={"scene": scene, "lots": ["SSI"]}).status_code == 401
 
 

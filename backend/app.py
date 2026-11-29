@@ -1,36 +1,30 @@
-"""Novelexia native geometry API. Run locally or behind an authenticated proxy."""
+"""Novelexia CFA Studio: authenticated application and native engineering API."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
-import secrets
-from typing import Any
 
 import ezdxf
 import fitz
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from . import auth, storage
+from .account_routes import router as account_router
 from .engine import CATALOG, DEFAULT_RULES, LOTS, add, demo, detect_rooms, generate, getlevel, route
 from .exports import engineering_package
 from .ingestion import MAX_UPLOAD_BYTES, import_plan
 from .schema import Scene
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("CFA_DATA_DIR") or ROOT / ".data").resolve()
 MAX_BODY = 28 * 1024 * 1024
 
 
 class RequestBoundary:
-    """Bound request bytes, prevent cross-origin writes, and verify service auth.
-
-    The optional token is intended for a server-to-server Sites proxy. A browser
-    must never receive this token. With no token, bind to loopback only.
-    """
-
+    """Bound request bytes and add private-response/security headers."""
     def __init__(self, app):
         self.app = app
 
@@ -39,24 +33,26 @@ class RequestBoundary:
             return await self.app(scope, receive, send)
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
         path = scope.get("path", "")
-        token = os.environ.get("CFA_BACKEND_TOKEN", "")
-        if path.startswith("/api/") and scope["method"] != "OPTIONS" and token:
-            actual = headers.get("authorization", "")
-            if not secrets.compare_digest(actual.encode(), ("Bearer " + token).encode()):
-                return await JSONResponse({"detail": "Accès au service non autorisé."}, status_code=401)(scope, receive, send)
+
+        async def secure_send(message):
+            if message["type"] == "http.response.start":
+                output = list(message.get("headers", []))
+                output.extend([(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer")])
+                if path.startswith("/api/"):
+                    output = [(key, value) for key, value in output if key.lower() != b"cache-control"]
+                    output.append((b"cache-control", b"private, no-store"))
+                message = {**message, "headers": output}
+            await send(message)
+
         if scope["method"] in ("POST", "PUT", "PATCH", "DELETE"):
-            origin = headers.get("origin")
-            allowed = set(filter(None, os.environ.get("CFA_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000").split(",")))
-            if origin and origin not in allowed:
-                return await JSONResponse({"detail": "Origine non autorisée."}, status_code=403)(scope, receive, send)
             if headers.get("content-encoding", "identity") != "identity":
-                return await JSONResponse({"detail": "Compression de requête non prise en charge."}, status_code=415)(scope, receive, send)
+                return await JSONResponse({"detail": "Compression de requête non prise en charge."}, status_code=415)(scope, receive, secure_send)
             try:
                 declared = int(headers.get("content-length", "0"))
             except ValueError:
                 declared = MAX_BODY + 1
-            if declared > MAX_BODY:
-                return await JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)(scope, receive, send)
+            if declared > MAX_BODY or declared < 0:
+                return await JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)(scope, receive, secure_send)
             chunks, count = [], 0
             while True:
                 message = await receive()
@@ -65,7 +61,7 @@ class RequestBoundary:
                 chunk = message.get("body", b"")
                 count += len(chunk)
                 if count > MAX_BODY:
-                    return await JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)(scope, receive, send)
+                    return await JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)(scope, receive, secure_send)
                 chunks.append(chunk)
                 if not message.get("more_body", False):
                     break
@@ -78,16 +74,19 @@ class RequestBoundary:
                     return {"type": "http.request", "body": body, "more_body": False}
                 return await receive()
 
-            return await self.app(scope, bounded_receive, send)
-        return await self.app(scope, receive, send)
+            return await self.app(scope, bounded_receive, secure_send)
+        return await self.app(scope, receive, secure_send)
 
 
-app = FastAPI(title="Novelexia CFA Studio — Native Engine", version="0.2.0")
-app.add_middleware(CORSMiddleware,
-                   allow_origins=list(filter(None, os.environ.get("CFA_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","))),
-                   allow_credentials=False, allow_methods=["GET", "POST"],
-                   allow_headers=["Content-Type", "Authorization"], max_age=600)
+@asynccontextmanager
+async def lifespan(_app):
+    storage.init_db()
+    yield
+
+
+app = FastAPI(title="Novelexia CFA Studio", version="0.3.0", lifespan=lifespan)
 app.add_middleware(RequestBoundary)
+app.include_router(account_router)
 
 
 class Job(BaseModel):
@@ -101,49 +100,71 @@ class Job(BaseModel):
     rotation: float = Field(default=0, ge=-36000, le=36000)
 
 
-def operation(job: Job, function):
+def operation(job: Job, request: Request, function):
+    user = auth.require_mutation(request)
     scene = job.scene.model_dump(mode="json")
+    if not storage.sources_owned(scene, user["id"]):
+        raise HTTPException(403, "Un plan source de ce projet n’appartient pas à votre compte.")
     try:
-        return function(scene)
+        return function(scene, user)
     except (ValueError, KeyError, TypeError, IndexError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+def upload_directory(user_id: str) -> Path:
+    # The server generates account IDs; request JSON can never choose a storage path.
+    return storage.data_dir() / "uploads" / user_id
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "novelexia-cfa-engine", "version": "0.2.0"}
+    return {"status": "ok", "service": "novelexia-cfa-studio", "version": "0.3.0"}
+
+
+@app.get("/api/runtime")
+def runtime(request: Request):
+    auth.require_user(request)
+    return {"cad_backend_configured": True, "mode": "connected", "version": "0.3.0",
+            "auth": True, "public_origin": auth.public_origin()}
 
 
 @app.get("/api/bootstrap")
-def bootstrap():
+def bootstrap(request: Request):
+    auth.require_user(request)
     return {"catalog": CATALOG, "lots": LOTS, "scene": demo(), "rules": DEFAULT_RULES,
             "capabilities": {"pdf_import": True, "dxf_import": True,
                              "dwg_import": bool(os.environ.get("ODA_CONVERTER")),
                              "dwg_export": False, "native_exports": True}}
 
 
+@app.post("/api/engine/generate", include_in_schema=False)
 @app.post("/api/generate")
-def api_generate(job: Job):
-    return operation(job, lambda scene: generate(scene, job.level_id, job.lots))
+def api_generate(job: Job, request: Request):
+    return operation(job, request, lambda scene, _: generate(scene, job.level_id, job.lots))
 
 
+@app.post("/api/engine/route", include_in_schema=False)
 @app.post("/api/route")
-def api_route(job: Job):
-    return operation(job, lambda scene: route(scene, job.level_id))
+def api_route(job: Job, request: Request):
+    return operation(job, request, lambda scene, _: route(scene, job.level_id))
 
 
+@app.post("/api/engine/rooms", include_in_schema=False)
 @app.post("/api/rooms")
-def api_rooms(job: Job):
-    return operation(job, lambda scene: detect_rooms(getlevel(scene, job.level_id)))
+def api_rooms(job: Job, request: Request):
+    return operation(job, request, lambda scene, _: detect_rooms(getlevel(scene, job.level_id)))
 
 
+@app.post("/api/engine/add", include_in_schema=False)
 @app.post("/api/add")
-def api_add(job: Job):
-    return operation(job, lambda scene: add(getlevel(scene, job.level_id), job.symbol, job.x, job.y, job.rotation))
+def api_add(job: Job, request: Request):
+    return operation(job, request, lambda scene, _: add(getlevel(scene, job.level_id), job.symbol, job.x, job.y, job.rotation))
 
 
+@app.post("/api/engine/import", include_in_schema=False)
 @app.post("/api/import")
-async def api_import(file: UploadFile = File(...), page: int = Form(1), layers: str = Form("")):
+async def api_import(request: Request, file: UploadFile = File(...), page: int = Form(1), layers: str = Form("")):
+    user = auth.require_mutation(request)
     raw = await file.read(MAX_UPLOAD_BYTES + 1)
     await file.close()
     if len(raw) > MAX_UPLOAD_BYTES:
@@ -151,16 +172,45 @@ async def api_import(file: UploadFile = File(...), page: int = Form(1), layers: 
     if not 1 <= page <= 1000 or len(layers) > 4000:
         raise HTTPException(422, "Options d’import invalides.")
     try:
-        return await run_in_threadpool(import_plan, raw, file.filename or "", DATA, page, layers)
+        result = await run_in_threadpool(import_plan, raw, file.filename or "", upload_directory(user["id"]), page, layers)
+        source = result["level"]["source"]
+        with storage.connect() as db:
+            db.execute("INSERT INTO uploads(source_id,user_id,extension,created_at) VALUES(?,?,?,?)",
+                       (source["id"], user["id"], source["ext"], storage.now_iso()))
+        return result
     except (ValueError, TypeError, ezdxf.DXFError, fitz.FileDataError, RuntimeError, OSError) as error:
         message = str(error) if isinstance(error, ValueError) else "Plan invalide ou conversion impossible."
         raise HTTPException(422, message) from error
 
 
+@app.post("/api/engine/export", include_in_schema=False)
 @app.post("/api/export")
-def api_export(job: Job):
-    content = operation(job, lambda scene: engineering_package(scene, DATA))
+def api_export(job: Job, request: Request):
+    content = operation(job, request, lambda scene, user: engineering_package(scene, upload_directory(user["id"])))
     return Response(content, media_type="application/zip", headers={
-        "Content-Disposition": 'attachment; filename="CFA-engineering-package.zip"',
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": 'attachment; filename="CFA-engineering-package.zip"', "Cache-Control": "no-store",
     })
+
+
+# Added by the provider module; imported before the static catch-all.
+from .ai_api import router as ai_router  # noqa: E402
+app.include_router(ai_router)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def frontend(full_path: str):
+    if full_path == "api" or full_path.startswith("api/") or any(part.startswith(".") for part in full_path.split("/")):
+        raise HTTPException(404, "Ressource introuvable.")
+    directory = Path(os.environ.get("CFA_FRONTEND_DIST") or ROOT.parent / "dist").resolve()
+    target = (directory / full_path).resolve()
+    if target != directory and directory not in target.parents:
+        raise HTTPException(404, "Ressource introuvable.")
+    if target.is_file():
+        return FileResponse(target)
+    # Real asset misses must stay 404 instead of returning HTML to a script request.
+    if Path(full_path).suffix:
+        raise HTTPException(404, "Ressource introuvable.")
+    index = directory / "index.html"
+    if index.is_file():
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return JSONResponse({"detail": "L’interface n’est pas construite. Exécutez npm run build."}, status_code=503)

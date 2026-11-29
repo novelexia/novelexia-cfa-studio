@@ -1,329 +1,52 @@
-'use client';
-
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, CircleHelp, LoaderCircle, Settings2, ShieldCheck, Sparkles } from 'lucide-react';
-import type { Scene } from '@/lib/scene';
-import type { AIReviewResult, AISettings } from '@/lib/ai/core.mjs';
-
-type PanelIssue = { code: string; message: string };
-type SavedReview = { context: string; result: AIReviewResult };
-type Props = { scene: Scene; levelId: string; revision: number };
-
-class PanelError extends Error {
-  code: string;
-  constructor(code: string, message: string) { super(message); this.code = code; }
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {ArrowRight, Check, CheckCheck, ChevronDown, CircleHelp, Compass, Eye, GitCompareArrows, LoaderCircle, RotateCcw, Settings2, ShieldCheck, Sparkles, WandSparkles, X} from 'lucide-react';
+import {accountFetch, accountMessage, jsonBody} from '@/lib/account-client';
+import {LOTS, generate, type Lot, type Scene} from '@/lib/scene';
+import {routeScene} from '@/lib/routing';
+import {parseScene} from '@/lib/validation';
+import {useAccount} from './AccountGate';
+type Provider={id:string;label:string;enabled:boolean;configured:boolean;default_model:string;models:string[]};
+type Settings={enabled:boolean;provider:string;model:string;revision:number;providers:Provider[];ready:boolean};
+type Metrics={device_count:number;cable_length_m:number;routed_count:number;unrouted_count:number;penetration_count:number;coverage_percent:number|null;coverage_by_lot:Record<string,number>};
+type Proposal={proposal_id:string;candidate_scene:Scene;client_revision:number;provider:string;model:string;summary:string;changes:Array<{action:string;device_id:string;lot:string}>;rejected_changes:Array<{reference:string;reason:string}>;metrics:{before:Metrics;baseline:Metrics;proposed:Metrics};selection_reason:string;accepted_ai_changes:number;demo?:boolean};
+type Review={review:{summary:string;findings:Array<{priority:string;lot:string;observation:string;recommended_check:string}>;questions:string[];limitations:string[]};provider:string;model:string;configuration_revision:number};
+type Props={scene:Scene;levelId:string;revision:number;lots:Lot[];onPreview:(scene:Scene|null)=>void;onApply:(scene:Scene,revision:number)=>boolean};
+function metrics(scene:Scene,index:number):Metrics{const ds=scene.levels[index].devices;return {device_count:ds.length,cable_length_m:Math.round(ds.reduce((s,d)=>s+(d.cable.calc_length_m||0),0)*10)/10,routed_count:ds.filter(d=>d.cable.status==='estimated').length,unrouted_count:ds.filter(d=>d.cable.type&&d.cable.status!=='estimated').length,penetration_count:0,coverage_percent:null,coverage_by_lot:{}};}
+export default function AIPanel({scene,levelId,revision,lots,onPreview,onApply}:Props){
+ const {preview,user}=useAccount();
+ const lotsKey=[...lots].sort().join(',');
+ const [settings,setSettings]=useState<Settings|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [mode,setMode]=useState<'plan'|'review'>('plan'),[objective,setObjective]=useState('balanced'),[instructions,setInstructions]=useState(''),[question,setQuestion]=useState('Quels points dois-je vérifier avant de poursuivre cette étude ?'),[consent,setConsent]=useState(false),[showSettings,setShowSettings]=useState(false);
+ const [proposal,setProposal]=useState<Proposal|null>(null),[review,setReview]=useState<Review|null>(null),[view,setView]=useState<'current'|'candidate'>('candidate'),[notice,setNotice]=useState('');
+ const controller=useRef<AbortController|null>(null),requestId=useRef(0),alive=useRef(true),current=useRef({revision,levelId,project:scene.project_id,settings,lotsKey}),previewCallback=useRef(onPreview);
+ current.current={revision,levelId,project:scene.project_id,settings,lotsKey};previewCallback.current=onPreview;
+ const level=scene.levels.find(l=>l.level_id===levelId)!;
+ const cancel=useCallback(()=>{requestId.current++;controller.current?.abort();controller.current=null;setBusy(false);setProposal(null);setReview(null);previewCallback.current(null);},[]);
+ useEffect(()=>{alive.current=true;const ac=new AbortController();accountFetch<Settings>('/api/ai/settings',{signal:ac.signal}).then(v=>{if(alive.current&&!ac.signal.aborted)setSettings(v);}).catch(e=>{if(!ac.signal.aborted)setError(accountMessage(e));}).finally(()=>{if(alive.current&&!ac.signal.aborted)setLoading(false);});return()=>{alive.current=false;ac.abort();requestId.current++;controller.current?.abort();previewCallback.current(null);};},[]);
+ useEffect(()=>{cancel();setConsent(false);setNotice('');},[scene.project_id,levelId,revision,lotsKey,cancel]);
+ async function change(patch:Partial<Pick<Settings,'enabled'|'provider'|'model'>>){if(saving)return;cancel();setConsent(false);setSaving(true);setError('');setNotice('');try{setSettings(await accountFetch<Settings>('/api/ai/settings',{method:'PATCH',...jsonBody(patch)}));}catch(e){setError(accountMessage(e));try{setSettings(await accountFetch<Settings>('/api/ai/settings'));}catch{setSettings(null);}}finally{setSaving(false);}}
+ async function run(){
+  if(!settings?.ready||!settings.enabled||!consent||busy)return;
+  cancel();setError('');setNotice('');setBusy(true);const id=requestId.current,ac=new AbortController();controller.current=ac;const context={revision,levelId,project:scene.project_id,configuration:settings.revision,lotsKey};
+  const stillCurrent=()=>alive.current&&!ac.signal.aborted&&id===requestId.current&&current.current.revision===context.revision&&current.current.levelId===context.levelId&&current.current.project===context.project&&current.current.lotsKey===context.lotsKey&&current.current.settings?.revision===context.configuration&&current.current.settings.enabled;
+  try{if(mode==='plan'){const value=await accountFetch<Proposal>('/api/ai/plan',{method:'POST',signal:ac.signal,...jsonBody({scene,level_id:levelId,lots,objective,instructions,client_revision:revision,configuration_revision:settings.revision,consent:true})});if(!stillCurrent())return;value.candidate_scene=parseScene(value.candidate_scene);if(value.client_revision!==revision||value.candidate_scene.project_id!==scene.project_id)throw Error('Le projet a changé. Relancez la génération.');setProposal(value);setView('candidate');onPreview(value.candidate_scene);}else{const value=await accountFetch<Review>('/api/ai/review',{method:'POST',signal:ac.signal,...jsonBody({scene,level_id:levelId,question,configuration_revision:settings.revision,consent:true})});if(stillCurrent()&&value.configuration_revision===settings.revision)setReview(value);}}catch(e){if(!ac.signal.aborted&&id===requestId.current)setError(accountMessage(e));}finally{if(alive.current&&id===requestId.current)setBusy(false);}
+ }
+ function exploreDemo(){cancel();setError('');setNotice('');try{const i=scene.levels.findIndex(l=>l.level_id===levelId),candidate=routeScene(generate(scene,i,lots),i),before=metrics(scene,i),after=metrics(candidate,i);const value:Proposal={proposal_id:'local-demonstration',candidate_scene:candidate,client_revision:revision,provider:'Règles locales',model:'Démonstration',summary:'Exemple interactif : les lots sélectionnés sont régénérés par les règles locales, puis leurs liaisons sont recalculées. Aucun modèle IA n’a été appelé.',changes:candidate.levels[i].devices.filter(d=>d.generated&&lots.includes(d.lot)).map(d=>({action:'add',device_id:d.id,lot:d.lot})),rejected_changes:[],metrics:{before,baseline:after,proposed:after},selection_reason:'Comparaison de démonstration avec le moteur déterministe.',accepted_ai_changes:0,demo:true};setProposal(value);setView('candidate');onPreview(candidate);}catch(e){setError(accountMessage(e));}}
+ const provider=settings?.providers.find(p=>p.id===settings.provider),qualified=level.calibrated&&level.reviewed&&level.architecture.rooms.length>0&&!level.architecture.rooms.some(r=>r.type==='UNASSIGNED');
+ const canRun=!!settings?.ready&&settings.enabled&&consent&&!busy&&!saving&&(mode==='review'?question.trim().length>0:qualified&&lots.length>0);
+ return <div className="ai-panel">
+  <div className="ai-intro"><div className="ai-intro-icon"><Sparkles size={22}/></div><div><span className="ai-kicker">INTELLIGENCE D’INGÉNIERIE</span><h2>Concevoir. Comparer.<br/>Affiner.</h2><p>Une proposition de plan, toujours sous votre contrôle.</p></div></div>
+  <div className="ai-activation"><div><strong>Assistance IA</strong><span>{settings?.enabled?'Activée pour votre compte':'Désactivée — aucun appel externe'}</span></div><button className="ai-switch" role="switch" aria-label="Activer l’assistance IA" aria-checked={settings?.enabled||false} disabled={loading||saving||!settings} onClick={()=>change({enabled:!settings?.enabled})}><span/></button></div>
+  {loading?<div className="ai-status"><LoaderCircle className="spin" size={16}/>Chargement des fournisseurs…</div>:<div className="ai-provider-card"><button className="ai-provider-title" aria-expanded={showSettings} onClick={()=>setShowSettings(v=>!v)}><span><Settings2 size={16}/>{provider?.label||'Fournisseur IA'}</span><ChevronDown size={16} className={showSettings?'open':''}/></button>{showSettings&&<div className="ai-provider-fields"><label className="ai-field"><span>Fournisseur</span><select value={settings?.provider||''} disabled={saving||busy||!settings} onChange={e=>change({provider:e.target.value})}>{settings?.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label><label className="ai-field"><span>Modèle</span><select value={settings?.model||''} disabled={saving||busy||!settings} onChange={e=>change({model:e.target.value})}>{provider?.models.map(m=><option key={m} value={m}>{m}</option>)}</select></label><div className={`ai-connection ${provider?.configured&&provider.enabled?'ready':''}`}><i/>{provider?.configured?(provider.enabled?'Fournisseur disponible':'Désactivé par l’administrateur'):'Clé serveur à configurer'}{user.role==='admin'&&<a href="/admin#providers">Gérer <ArrowRight size={12}/></a>}</div></div>}</div>}
+  <div className="ai-modes" role="tablist" aria-label="Fonction IA"><button role="tab" aria-selected={mode==='plan'} onClick={()=>{cancel();setMode('plan');setConsent(false);}} className={mode==='plan'?'active':''}><WandSparkles size={16}/>Concevoir</button><button role="tab" aria-selected={mode==='review'} onClick={()=>{cancel();setMode('review');setConsent(false);}} className={mode==='review'?'active':''}><CircleHelp size={16}/>Revue technique</button></div>
+  {error&&<div className="ai-error" role="alert">{error}<button aria-label="Fermer l’erreur" onClick={()=>setError('')}><X size={14}/></button></div>}{notice&&<div className="ai-success" role="status"><Check size={17}/>{notice}</div>}
+  {mode==='plan'?<section className="ai-composer" aria-label="Génération du plan"><div className="ai-section-heading"><span>01</span><div><h3>Votre objectif</h3><p>Affinez l’implantation selon vos priorités.</p></div></div><div className="ai-objectives" aria-label="Objectif d’optimisation">{[['balanced','Équilibre'],['coverage','Couverture'],['cabling','Câblage']].map(([v,label])=><button key={v} disabled={busy} aria-pressed={objective===v} onClick={()=>setObjective(v)} className={objective===v?'active':''}>{label}</button>)}</div><div className="ai-lots">{lots.length?lots.map(l=><span key={l} style={{'--lot':LOTS[l].color} as React.CSSProperties}><i/>{LOTS[l].short}</span>):<span>Sélectionnez les lots à gauche.</span>}</div><label className="ai-field"><span>Consignes de conception <small>facultatif</small></span><textarea rows={3} maxLength={2000} value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="Ex. améliorer la visibilité des entrées et réduire les longueurs de câble." disabled={busy}/></label><div className="ai-process"><span><CheckCheck size={15}/>Base calculée</span><ArrowRight size={12}/><span><Sparkles size={15}/>Affinage IA</span><ArrowRight size={12}/><span><ShieldCheck size={15}/>Votre validation</span></div>{!qualified&&<p className="ai-help">Calibrez le niveau, qualifiez les locaux et validez la géométrie avant de générer.</p>}</section>:<section className="ai-composer"><div className="ai-section-heading"><span>01</span><div><h3>Revue de pré-étude</h3><p>Des observations et des points à vérifier.</p></div></div><label className="ai-field"><span>Votre question</span><textarea rows={4} maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} disabled={busy}/></label></section>}
+  <label className="ai-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy}/><span>{mode==='plan'?'J’autorise l’envoi de la géométrie anonymisée du niveau actif au fournisseur choisi.':'J’autorise l’envoi d’un résumé chiffré de l’étude au fournisseur choisi.'}<small>{mode==='plan'?'Fichiers source, noms de locaux et données de compte exclus.':'Le plan et les fichiers source ne sont pas envoyés.'} Ne placez aucune donnée confidentielle dans les consignes.</small></span></label>
+  <button className="ai-run" disabled={!canRun} onClick={run}>{busy?<LoaderCircle size={18} className="spin"/>:<WandSparkles size={18}/>}<span>{busy?'Construction de la proposition…':mode==='plan'?'Générer et optimiser le plan':'Lancer la revue technique'}</span>{!busy&&<ArrowRight size={17}/>}</button>{busy&&<button className="ai-link-button" onClick={cancel}>Annuler la demande</button>}
+  {!settings?.ready&&!busy&&<p className="ai-help">{preview?'Cette démonstration n’appelle aucun fournisseur. Les connexions réelles s’activent sur votre serveur.':'Activez l’IA et choisissez un fournisseur autorisé avec une clé configurée côté serveur.'}</p>}
+  {preview&&mode==='plan'&&<button className="ai-demo-button" disabled={!qualified||!lots.length||busy} onClick={exploreDemo}><GitCompareArrows size={17}/><span>Explorer une comparaison<small>Démonstration locale · sans appel IA</small></span><ArrowRight size={16}/></button>}
+  {proposal&&<section className="ai-result" aria-label="Comparaison de la proposition"><div className="ai-section-heading"><span>02</span><div><h3>{proposal.demo?'Comparaison de démonstration':'Proposition à examiner'}</h3><p>{proposal.demo?'Règles locales':`${provider?.label} · ${proposal.model}`}</p></div></div><p>{proposal.summary}</p><div className="ai-compare-toggle"><button className={view==='current'?'active':''} onClick={()=>{setView('current');onPreview(null);}}><Eye size={15}/>Plan actuel</button><button className={view==='candidate'?'active':''} onClick={()=>{setView('candidate');onPreview(proposal.candidate_scene);}}><GitCompareArrows size={15}/>Proposition</button></div><table className="ai-metrics"><caption>Comparaison du niveau actif</caption><thead><tr><th>Indicateur</th><th>Actuel</th><th>Proposé</th></tr></thead><tbody>{[['Équipements','device_count',''],['Câbles estimés','cable_length_m',' m'],['Non raccordés','unrouted_count',''],['Couverture géométrique','coverage_percent',' %']].map(([label,key,unit])=><tr key={key}><td>{label}</td><td>{proposal.metrics.before[key as keyof Metrics]===null?'—':Number(proposal.metrics.before[key as keyof Metrics]).toLocaleString('fr-FR',{maximumFractionDigits:1})+unit}</td><td>{proposal.metrics.proposed[key as keyof Metrics]===null?'—':Number(proposal.metrics.proposed[key as keyof Metrics]).toLocaleString('fr-FR',{maximumFractionDigits:1})+unit}</td></tr>)}</tbody></table><p className="ai-selection-note">{proposal.selection_reason}</p><div className="ai-change-count"><Compass size={16}/>{proposal.changes.length} changements · {proposal.accepted_ai_changes} ajustements IA acceptés</div>{proposal.rejected_changes.length>0&&<details className="ai-details"><summary>{proposal.rejected_changes.length} ajustements écartés</summary>{proposal.rejected_changes.slice(0,12).map((c,i)=><p key={i}>{c.reference} — {c.reason}</p>)}</details>}<div className="ai-apply-row"><button className="ai-run" onClick={()=>{if(onApply(proposal.candidate_scene,proposal.client_revision)){cancel();setNotice('Proposition appliquée. Vous pouvez l’annuler dans l’éditeur.');}else{cancel();setError('Le plan a changé. Générez une nouvelle proposition.');}}}><Check size={18}/>Appliquer la proposition</button><button className="ai-discard" onClick={cancel} aria-label="Écarter la proposition"><RotateCcw size={18}/></button></div><p className="ai-help">La couverture est un indicateur géométrique. La validation technique reste nécessaire.</p></section>}
+  {review&&<section className="ai-result"><div className="ai-section-heading"><span>02</span><div><h3>Observations de l’IA</h3><p>{review.provider} · {review.model}</p></div></div><p>{review.review.summary}</p>{review.review.findings.map((f,i)=><article className="ai-finding" key={i}><span>{f.lot} · {f.priority==='important'?'Prioritaire':'À vérifier'}</span><p>{f.observation}</p><strong>{f.recommended_check}</strong></article>)}{review.review.questions.length>0&&<details className="ai-details" open><summary>Questions à préciser</summary>{review.review.questions.map((q,i)=><p key={i}>{q}</p>)}</details>}{review.review.limitations.map((l,i)=><p className="ai-help" key={i}>{l}</p>)}</section>}
+  <div className="ai-footnote"><ShieldCheck size={16}/><span>Chaque proposition est vérifiée par le moteur géométrique, puis soumise à votre validation.</span></div>
+ </div>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const issueFrom = (error: unknown): PanelIssue => error instanceof PanelError
-  ? { code: error.code, message: error.message }
-  : { code: 'NETWORK_ERROR', message: 'La connexion au service a échoué. Réessayez dans un instant.' };
-const modelLabel = (model: string) => ({ 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.2-astra': 'GPT-6.2 Astra' })[model] ?? model;
-
-async function apiJSON(url: string, options: RequestInit): Promise<unknown> {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options });
-  let body: unknown;
-  try { body = await response.json(); }
-  catch { throw new PanelError('INVALID_RESPONSE', 'Le service a renvoyé une réponse illisible. Réessayez.'); }
-  if (!response.ok) {
-    const error = isRecord(body) && isRecord(body.error) ? body.error : null;
-    throw new PanelError(typeof error?.code === 'string' ? error.code : 'SERVICE_ERROR',
-      typeof error?.message === 'string' ? error.message.slice(0, 500) : 'L’assistance IA est momentanément indisponible.');
-  }
-  return body;
-}
-
-function readSettings(value: unknown): AISettings {
-  if (!isRecord(value) || typeof value.enabled !== 'boolean' || typeof value.configured !== 'boolean'
-    || typeof value.available !== 'boolean' || value.provider !== 'openai' || typeof value.model !== 'string'
-    || !Number.isSafeInteger(value.configuration_revision) || !Array.isArray(value.allowed_models)
-    || !value.allowed_models.every(model => typeof model === 'string') || !value.allowed_models.includes(value.model)) {
-    throw new PanelError('INVALID_SETTINGS', 'Les réglages n’ont pas pu être chargés. Réessayez.');
-  }
-  return value as AISettings;
-}
-
-function readReview(value: unknown): AIReviewResult {
-  const review = isRecord(value) ? value.review : null;
-  if (!isRecord(value) || value.provider !== 'openai' || typeof value.model !== 'string'
-    || !Number.isSafeInteger(value.configuration_revision) || !isRecord(review) || typeof review.summary !== 'string'
-    || !Array.isArray(review.findings) || !review.findings.every(f => isRecord(f)
-      && ['info', 'review', 'important'].includes(String(f.priority)) && typeof f.lot === 'string'
-      && typeof f.observation === 'string' && typeof f.recommended_check === 'string')
-    || !Array.isArray(review.questions) || !review.questions.every(q => typeof q === 'string')
-    || !Array.isArray(review.limitations) || !review.limitations.every(q => typeof q === 'string')) {
-    throw new PanelError('INVALID_REVIEW', 'Le format de la réponse est invalide. Relancez l’analyse.');
-  }
-  return value as AIReviewResult;
-}
-
-/** Only the active level's numeric inputs reach our server; the provider receives aggregate metrics. */
-function reviewPayload(scene: Scene, levelId: string) {
-  const level = scene.levels.find(item => item.level_id === levelId);
-  if (!level) throw new PanelError('LEVEL_NOT_FOUND', 'Sélectionnez un niveau avant de lancer l’analyse.');
-  const { rj45_area, ap_radius, smoke_area, smoke_radius, service_loop, speaker_dispersion } = scene.rules;
-  return {
-    rules: { rj45_area, ap_radius, smoke_area, smoke_radius, service_loop, speaker_dispersion },
-    levels: [{
-      level_id: 'active', elevation_z: level.elevation_z, default_ceiling_height: level.default_ceiling_height,
-      calibrated: level.calibrated, reviewed: level.reviewed,
-      architecture: { rooms: level.architecture.rooms.map(room => ({ type: room.type, polygon: room.polygon })) },
-      devices: level.devices.map(device => ({
-        lot: device.lot, symbol_code: device.symbol_code,
-        cable: { type: device.cable.type ? 'cable' : '', calc_length_m: device.cable.calc_length_m, status: device.cable.status },
-      })),
-    }],
-  };
-}
-
-export function AIPanel({ scene, levelId, revision }: Props) {
-  const id = useId();
-  const [settings, setSettings] = useState<AISettings | null>(null);
-  const [settingsLoading, setSettingsLoading] = useState(true);
-  const [settingsPending, setSettingsPending] = useState(false);
-  const [settingsError, setSettingsError] = useState<PanelIssue | null>(null);
-  const [question, setQuestion] = useState('');
-  const [consent, setConsent] = useState(false);
-  const [review, setReview] = useState<SavedReview | null>(null);
-  const [reviewError, setReviewError] = useState<PanelIssue | null>(null);
-  const [reviewing, setReviewing] = useState(false);
-  const [notice, setNotice] = useState('');
-  const alive = useRef(true);
-  const settingsRef = useRef<AISettings | null>(null);
-  const settingsController = useRef<AbortController | null>(null);
-  const settingsGeneration = useRef(0);
-  const reviewController = useRef<AbortController | null>(null);
-  const reviewGeneration = useRef(0);
-  const context = JSON.stringify([scene.project_id, levelId, revision]);
-  const previousContext = useRef({ project: scene.project_id, level: levelId, revision });
-
-  const applySettings = useCallback((next: AISettings | null) => {
-    settingsRef.current = next;
-    setSettings(next);
-  }, []);
-
-  const invalidateReview = useCallback(() => {
-    reviewGeneration.current += 1;
-    reviewController.current?.abort();
-    reviewController.current = null;
-    setReview(null);
-    setReviewing(false);
-    setReviewError(null);
-    setNotice('');
-  }, []);
-
-  const loadSettings = useCallback(async () => {
-    const generation = ++settingsGeneration.current;
-    settingsController.current?.abort();
-    const controller = new AbortController();
-    settingsController.current = controller;
-    try {
-      const next = readSettings(await apiJSON('/api/ai/settings', { signal: controller.signal }));
-      if (alive.current && generation === settingsGeneration.current) {
-        applySettings(next);
-        setSettingsError(null);
-      }
-    } catch (error) {
-      if (alive.current && !controller.signal.aborted && generation === settingsGeneration.current) {
-        applySettings(null);
-        setSettingsError(issueFrom(error));
-      }
-    } finally {
-      if (alive.current && generation === settingsGeneration.current) setSettingsLoading(false);
-    }
-  }, [applySettings]);
-
-  useEffect(() => {
-    alive.current = true;
-    let cancelled = false;
-    // Defer bootstrap so a discarded Strict Mode effect does not start a duplicate request.
-    queueMicrotask(() => { if (!cancelled) void loadSettings(); });
-    return () => {
-      cancelled = true;
-      alive.current = false;
-      settingsGeneration.current += 1;
-      reviewGeneration.current += 1;
-      settingsController.current?.abort();
-      reviewController.current?.abort();
-    };
-  }, [loadSettings]);
-
-  useEffect(() => {
-    const previous = previousContext.current;
-    if (previous.project !== scene.project_id || previous.level !== levelId || previous.revision !== revision) {
-      invalidateReview();
-      if (previous.project !== scene.project_id || previous.level !== levelId) setConsent(false);
-      previousContext.current = { project: scene.project_id, level: levelId, revision };
-    }
-  }, [scene.project_id, levelId, revision, invalidateReview]);
-
-  async function updateSettings(patch: { enabled?: boolean; model?: string }) {
-    if (!settingsRef.current || settingsPending) return;
-    // Cancel immediately, before waiting for the persisted setting to be acknowledged.
-    invalidateReview();
-    const generation = ++settingsGeneration.current;
-    settingsController.current?.abort();
-    const controller = new AbortController();
-    settingsController.current = controller;
-    setSettingsPending(true);
-    setSettingsError(null);
-    try {
-      const next = readSettings(await apiJSON('/api/ai/settings', {
-        method: 'PATCH', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
-      }));
-      if (alive.current && generation === settingsGeneration.current) applySettings(next);
-    } catch (error) {
-      if (!alive.current || controller.signal.aborted || generation !== settingsGeneration.current) return;
-      setSettingsError(issueFrom(error));
-      // A lost response may follow a committed write. Re-read instead of assuming a rollback.
-      try {
-        const latest = readSettings(await apiJSON('/api/ai/settings', { signal: controller.signal }));
-        if (alive.current && generation === settingsGeneration.current) applySettings(latest);
-      } catch {
-        if (alive.current && !controller.signal.aborted && generation === settingsGeneration.current) applySettings(null);
-      }
-    } finally {
-      if (alive.current && generation === settingsGeneration.current) setSettingsPending(false);
-    }
-  }
-
-  async function requestReview(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const current = settingsRef.current;
-    if (!current?.enabled || !current.available || !current.configured || settingsPending || !consent || !question.trim() || reviewing) return;
-    invalidateReview();
-    const generation = reviewGeneration.current;
-    const controller = new AbortController();
-    reviewController.current = controller;
-    setReviewing(true);
-    try {
-      const body = JSON.stringify({
-        scene: reviewPayload(scene, levelId), level_id: 'active', question: question.trim(),
-        share_summary: true, configuration_revision: current.configuration_revision,
-      });
-      if (new TextEncoder().encode(body).byteLength > 1_500_000) throw new PanelError('SCENE_TOO_LARGE', 'Ce niveau est trop volumineux pour la revue IA. Réduisez le périmètre de l’étude.');
-      const result = readReview(await apiJSON('/api/ai/review', {
-        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body,
-      }));
-      const latest = settingsRef.current;
-      if (alive.current && !controller.signal.aborted && generation === reviewGeneration.current && latest?.enabled
-        && latest.configuration_revision === current.configuration_revision && result.configuration_revision === current.configuration_revision) {
-        setReview({ context, result });
-      }
-    } catch (error) {
-      if (alive.current && !controller.signal.aborted && generation === reviewGeneration.current) {
-        const issue = issueFrom(error);
-        setReviewError(issue);
-        if (['AI_SETTINGS_CHANGED', 'AI_CANCELLED', 'AI_DISABLED'].includes(issue.code)) {
-          setSettingsLoading(true);
-          void loadSettings();
-        }
-      }
-    } finally {
-      if (alive.current && generation === reviewGeneration.current) {
-        setReviewing(false);
-        reviewController.current = null;
-      }
-    }
-  }
-
-  const currentReview = review?.context === context ? review.result : null;
-  const ready = Boolean(settings?.enabled && settings.available && settings.configured && !settingsPending && !settingsLoading);
-  const canSubmit = ready && consent && Boolean(question.trim()) && !reviewing;
-  const statusText = settingsLoading ? 'Chargement des réglages…' : settingsPending ? 'Enregistrement…'
-    : !settings ? 'Réglages indisponibles' : !settings.enabled ? 'Désactivé'
-      : !settings.configured ? 'Clé OpenAI à configurer' : !settings.available ? 'Connexion désactivée côté serveur' : 'Activé · à votre demande';
-
-  return <section className="ai-panel" aria-labelledby={`${id}-title`}>
-    <header className="ai-panel-heading">
-      <span className="ai-panel-emblem"><Sparkles size={20} aria-hidden="true" /></span>
-      <div><h2 id={`${id}-title`}>Assistant d’étude</h2><span className="ai-eyebrow">OPENAI · OPTIONNEL</span></div>
-    </header>
-    <p className="ai-panel-intro">Un second regard sur les hypothèses et les points à vérifier de votre pré-étude.</p>
-
-    <div className="ai-activation">
-      <div><span className="ai-field-label" id={`${id}-switch-label`}>Activer l’assistance</span>
-        <span className="ai-status" aria-live="polite">{statusText}</span></div>
-      <button type="button" className="ai-switch" role="switch" aria-checked={settings?.enabled === true}
-        aria-labelledby={`${id}-switch-label`} disabled={!settings || settingsLoading || settingsPending}
-        onClick={() => void updateSettings({ enabled: !settings?.enabled })}>
-        <span>{settingsPending ? <LoaderCircle size={13} className="ai-spinning" aria-hidden="true" />
-          : settings?.enabled ? <Check size={13} aria-hidden="true" /> : null}</span>
-      </button>
-    </div>
-
-    {settingsError && <div className="ai-error" role="alert">
-      <AlertCircle size={17} aria-hidden="true" /><div><p>{settingsError.message}</p>
-        {settingsError.code === 'AUTH_REQUIRED'
-          ? <a href="/signin-with-chatgpt?return_to=%2F" target="_top">Se connecter</a>
-          : <button type="button" className="ai-text-button" onClick={() => { setSettingsLoading(true); setSettingsError(null); void loadSettings(); }} disabled={settingsLoading || settingsPending}>Recharger les réglages</button>}
-      </div></div>}
-
-    {settings && <>
-      <details className="ai-connection">
-        <summary><Settings2 size={16} aria-hidden="true" />Connexion OpenAI<ChevronDown size={15} aria-hidden="true" /></summary>
-        <div className="ai-connection-body">
-          <label className="ai-field-label" htmlFor={`${id}-model`}>Modèle</label>
-          <div className="ai-select-wrap"><select id={`${id}-model`} value={settings.model} disabled={settingsPending || settingsLoading}
-            onChange={event => void updateSettings({ model: event.target.value })}>
-            {settings.allowed_models.map(model => <option key={model} value={model}>{modelLabel(model)}</option>)}
-          </select><ChevronDown size={16} aria-hidden="true" /></div>
-          {!settings.configured
-            ? <p>La clé API doit être ajoutée par l’administrateur dans les secrets du serveur. L’assistance sera disponible une fois la connexion autorisée.</p>
-            : !settings.available
-              ? <p>La clé API est présente. L’administrateur doit encore autoriser l’assistance dans la configuration du serveur.</p>
-              : <p>La clé est configurée côté serveur. Son accès sera vérifié à votre première demande.</p>}
-          <p className="ai-caption">La clé n’est jamais enregistrée dans votre navigateur. Activer ce réglage ne lance aucune analyse.</p>
-        </div>
-      </details>
-
-      {!settings.configured && <div className="ai-setup-note"><CircleHelp size={17} aria-hidden="true" /><p>Connexion à configurer. Vous pouvez enregistrer votre préférence d’activation dès maintenant.</p></div>}
-
-      <form onSubmit={requestReview} className="ai-question-form">
-        <div className="ai-question-label"><label className="ai-field-label" htmlFor={`${id}-question`}>Votre question</label>
-          <span className="ai-counter" aria-hidden="true">{question.length.toLocaleString('fr-FR')} / 3 000</span></div>
-        <textarea id={`${id}-question`} rows={4} maxLength={3000} value={question}
-          aria-describedby={`${id}-scope`} placeholder="Quels points vérifier avant la revue de cette implantation ?"
-          onChange={event => { invalidateReview(); setQuestion(event.target.value); }} />
-        <p className="ai-caption" id={`${id}-scope`}>Analyse du niveau actif. Votre question est envoyée telle que saisie.</p>
-
-        <label className="ai-consent" htmlFor={`${id}-consent`}>
-          <input id={`${id}-consent`} type="checkbox" checked={consent}
-            onChange={event => { invalidateReview(); setConsent(event.target.checked); }} />
-          <span>J’autorise l’envoi à OpenAI du résumé technique et de ma question.</span>
-        </label>
-        <details className="ai-sharing"><summary>Que contient le résumé ?</summary>
-          <p>Surfaces par type de local, quantités d’équipements, estimations de câbles et paramètres de pré-étude.</p>
-          <p>Les plans, images, noms de locaux et coordonnées ne sont pas transmis à OpenAI.</p>
-        </details>
-
-        <button className="ai-primary-button" type="submit" disabled={!canSubmit}>
-          {reviewing ? <LoaderCircle className="ai-spinning" size={17} aria-hidden="true" /> : <Sparkles size={17} aria-hidden="true" />}
-          {reviewing ? 'Analyse en cours…' : 'Analyser le niveau'}
-        </button>
-        {reviewing && <button type="button" className="ai-cancel-button" onClick={() => { invalidateReview(); setNotice('Analyse interrompue.'); }}>Interrompre l’analyse</button>}
-        {!ready && <p className="ai-caption ai-submit-hint">{!settings.enabled ? 'Activez l’assistance pour lancer une demande.' : 'La connexion serveur doit être disponible pour lancer une demande.'}</p>}
-      </form>
-    </>}
-
-    <div className="ai-live-notice" aria-live="polite" role="status">{reviewing ? 'Le résumé est en cours d’analyse par OpenAI.' : notice}</div>
-    {reviewError && <div className="ai-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><p>{reviewError.message}</p></div>}
-
-    {currentReview && <section className="ai-review" aria-labelledby={`${id}-review-title`}>
-      <div className="ai-review-heading"><h3 id={`${id}-review-title`}>Revue de pré-étude</h3><span>{modelLabel(currentReview.model)}</span></div>
-      <p className="ai-review-summary">{currentReview.review.summary}</p>
-      {currentReview.review.findings.length > 0 && <ol className="ai-findings">
-        {currentReview.review.findings.map((finding, index) => <li key={index}>
-          <div className="ai-finding-meta"><span className={`ai-priority ai-priority-${finding.priority}`}>
-            {{ info: 'Information', review: 'À vérifier', important: 'Important' }[finding.priority]}</span><span>{finding.lot === 'GENERAL' ? 'Général' : finding.lot.replaceAll('_', ' ')}</span></div>
-          <p>{finding.observation}</p><p className="ai-recommended-check"><strong>Vérification proposée</strong>{finding.recommended_check}</p>
-        </li>)}
-      </ol>}
-      {currentReview.review.questions.length > 0 && <div className="ai-review-section"><h4>Questions à préciser</h4><ul>{currentReview.review.questions.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
-      {currentReview.review.limitations.length > 0 && <div className="ai-review-section"><h4>Limites de cette revue</h4><ul>{currentReview.review.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
-    </section>}
-    <footer className="ai-responsibility"><ShieldCheck size={17} aria-hidden="true" /><p>Aide à la pré-étude. La validation technique et réglementaire reste à la charge de l’ingénieur.</p></footer>
-  </section>;
-}
-
-export default AIPanel;

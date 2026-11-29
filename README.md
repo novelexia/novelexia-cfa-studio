@@ -2,130 +2,161 @@
 
 # CFA Studio
 
-**De la spécification au plan.** A Novelexia workspace for 2D low-voltage engineering pre-studies, with metric XYZ data, nine CFA lots and an optional OpenAI technical-review assistant.
+**De la spécification au plan.** Novelexia's 2D engineering workspace for low-voltage pre-studies: architectural plans, nine CFA lots, equipment placement, coverage, cable takeoff and reviewable AI planning.
 
-Version **0.2.0** introduces the branded React workspace and Sites iteration environment alongside the native Python engineering service. This is an engineering pre-study foundation; execution plans require competent engineering review.
+Version **0.3.0** adds accounts, an administrator console, private saved projects and optional OpenAI/OpenRouter plan proposals. The application is built for **[cfa-studio.novelexia.com](https://cfa-studio.novelexia.com)**; the company's website is **[novelexia.com](https://novelexia.com)**. These are deployment targets. This repository does not provision a server, DNS records or TLS certificates.
 
-## Visual workspace
+Source: [novelexia/novelexia-cfa-studio](https://github.com/novelexia/novelexia-cfa-studio).
 
-The dedicated Sites address is [novelexia-cfa-studio.ingenovatech.chatgpt.site](https://novelexia-cfa-studio.ingenovatech.chatgpt.site). Access follows the Site's private sharing settings. Its identity is retained in `.openai/hosting.json`; subsequent iterations update this Site and retain version history.
+## Capabilities
 
-Source repository: [novelexia/novelexia-cfa-studio](https://github.com/novelexia/novelexia-cfa-studio). The GitHub repository and the private Sites workspace have separate access controls; API credentials and runtime data are never committed.
+| Area | Implemented behavior |
+| --- | --- |
+| Engineering workspace | Pan/zoom, grid snap, equipment selection/dragging, rotation, wall/room/door/tray tools, calibration, undo/redo and a keyboard-accessible equipment schedule |
+| Nine CFA lots | VDI, SSI, CCTV, access control, intrusion, PA/VA, GTB, AV and intercom |
+| Geometry | Metric XYZ coordinates, levels, mounting/ceiling heights and scene validation; the current viewport is 2D |
+| Coverage and cable routing | Wall-clipped camera/PIR cones; indicative coverage circles; elevation-aware tray paths, vertical drops, service loop and unresolved-route flags |
+| Architectural input | JSON projects, PDF/DXF import and a separately installed ODA adapter for DWG input |
+| Engineering export | Layered native-block DXF, XLSX equipment/cable schedules, vector PDF, scene JSON and available original source files in a ZIP |
+| User workspace | Password sign-in, profile/password management, private project list, optimistic save revisions and a browser draft |
+| Administration | Provision users, copy one-time activation links, change roles/availability, inspect service status and manage provider/model policies |
+| Optional AI | OpenAI or OpenRouter; technical review and scored plan proposals with explicit comparison and application |
 
-## What is implemented
+Automatic placement is a **pre-study aid**. The rule defaults and provisional symbols require project-specific engineering review; no output is a certificate of fire-safety, radio, acoustic or installation compliance. The exact engineering limitations are documented in [backend/README.md](backend/README.md).
 
-| Area | Sites workspace | Native Python service |
-| --- | --- | --- |
-| Scene | Metric XYZ, levels, mounting/ceiling heights, JSON round-trip | Validated Pydantic scene, compatible schema |
-| Editing | Pan/zoom, grid snap, draggable devices, rotation, room/wall/door/tray tools, undo/redo, two-point calibration | Geometry validation and room candidates |
-| CFA lots | VDI, SSI, CCTV, access control, intrusion, PA, GTB, AV, intercom | All nine deterministic generators |
-| Coverage | Live wall-clipped CCTV/PIR cones; indicative radio/detector/speaker overlays | Shapely clipping and report overlays |
-| Cabling | Elevation-aware tray graph, shortest routes, vertical drops, reserve, unresolved paths | NetworkX routing and penetration flags |
-| Import | JSON and bounded ASCII DXF straight geometry | PDF/DXF; optional unverified ODA DWG adapter |
-| Exports | Project JSON, Excel-compatible CSV, layered review DXF | Native-block DXF, XLSX schedules, vector PDF and original attachments in ZIP |
-| Saved projects | Private ChatGPT-identity-scoped D1 records, optimistic revision checks, local draft | Original architectural uploads on configured storage |
-| AI | Real server-side OpenAI adapter, explicit consent, two activation gates, off by default | Independent of AI |
+## Identity
 
-The Sites editor opens a seven-room tertiary-building demonstrator. Select a lot to inspect its coverage; select an equipment symbol to edit its placement, rotation, height and cable type. Use **Nomenclature** for a keyboard-accessible equipment list. A new drawing must be calibrated, room-tagged and explicitly reviewed before automatic placement.
+The approved vectors in `public/brand/` are preserved, including the intentional gap at the X crossing. Navy `#07152E`, orange `#FE6C02`, white and quiet grey grids define the interface. Square Chakra Petch headings and Manrope body text are bundled locally. See [brand requirements](docs/BRAND.md).
 
-PDF and DWG options and the full engineering ZIP are clearly gated when the Python service is absent. Review mode is functional without that service. A Sites JavaScript Worker does not run Shapely, ODA or the Python process itself.
+## Local development
 
-## Brand identity
-
-The approved source SVGs are preserved in `public/brand/`, without tracing, path changes or replacement letters. In particular, retain the intentional gap in the X crossing. Navy `#07152E`, orange `#FE6C02`, white and quiet grey grids define the interface. Chakra Petch supplies the square technical headings; Manrope handles reading text. Both font families are bundled locally by the build. Lot-specific colors identify systems rather than replace the brand palette.
-
-See [brand requirements](docs/BRAND.md) before editing any identity asset.
-
-## Run the workspace
-
-Use Node.js 22.13+ and Python 3.12 for native engineering operations.
+Use Node.js 22.13+ and Python 3.12. From the repository root:
 
 ```sh
 npm ci
-npm run dev
-```
-
-The project uses React 19, TypeScript and the Vinext App Router-compatible Worker build supplied by Sites. The 2D editor is a code-native SVG scene, with screen-space pan/zoom and metric geometry. It can be replaced by Konva/Pixi later without changing the JSON contract. It does not yet include a 3D viewport.
-
-For server-side features, supply environment bindings through the Sites runtime (production) or the framework's local `.dev.vars` mechanism. `.env.example` documents names only; it contains no credentials. ChatGPT identity and D1 are required for hosted project saves and AI preferences. An ordinary local session still supports drawing, local drafts and review exports.
-
-```sh
-npm run typecheck
-npm test
-npm run build
-```
-
-Database schema is in `db/schema.ts`; committed migrations are in `drizzle/`. After schema changes:
-
-```sh
-npm run db:generate
-```
-
-Sites applies committed D1 migrations during publication. Do not run seed content or upload architectural drawings inside migrations.
-
-## Connect the Python engineering service
-
-```sh
 python -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
+```
+
+The native Python process reads exported environment variables; it does not automatically load a dotenv file. For a local session, set these in the terminal that starts the backend:
+
+```sh
+export CFA_PUBLIC_ORIGIN=http://localhost:5173
+export CFA_COOKIE_SECURE=false
+```
+
+Create the first administrator explicitly. The following Bash prompts keep the password out of shell history:
+
+```sh
+read -r -p "Administrator email: " CFA_ADMIN_EMAIL
+read -r -s -p "Administrator password (12+ characters): " CFA_ADMIN_PASSWORD
+printf '\n'
+export CFA_ADMIN_EMAIL CFA_ADMIN_PASSWORD
+backend/.venv/bin/python -m backend.server --bootstrap-admin
+unset CFA_ADMIN_PASSWORD CFA_ADMIN_EMAIL
+```
+
+Bootstrap refuses to run when an active administrator already exists. There is no default password, anonymous registration or browser endpoint that grants administrator access.
+
+Start the backend, then start Vite in a second terminal:
+
+```sh
 backend/.venv/bin/python -m backend.server
 ```
 
-Configure an externally hosted HTTPS service and a shared server secret when connecting it to Sites:
-
-```dotenv
-CFA_BACKEND_URL=https://your-private-engine.example
-CFA_BACKEND_TOKEN=your-generated-server-secret
+```sh
+npm run dev
 ```
 
-Set the same `CFA_BACKEND_TOKEN` in the Python host. It must contain at least 32 characters for the provided non-loopback launcher. The browser calls the authenticated same-origin `/api/engine/*` proxy; it never receives the service secret or chooses an upstream URL. No Python host is provisioned automatically by the Sites deployment.
+Open `http://localhost:5173`. Vite forwards `/api` to the loopback backend. Sign in with the account created above. Use `/admin` to create additional accounts, then share each activation link with its intended recipient through an approved channel; the application does not send email.
 
-[Backend setup, API, Docker and capabilities](backend/README.md).
+To run the built interface without Vite, run `npm run build`, change `CFA_PUBLIC_ORIGIN` to `http://localhost:8000`, retain `CFA_COOKIE_SECURE=false` for this local HTTP session, and open `http://localhost:8000` with the backend running.
 
-## Enable or disable OpenAI
+A separate visual-only build can use `VITE_VISUAL_PREVIEW=1`. That mode demonstrates the interface in isolated browser storage and does not provide real authentication, server storage or model calls. The normal build and Docker image use the connected application.
 
-The feature is **off by default**. There are two independent controls:
+## Deploy the complete application
 
-1. The administrator configures `OPENAI_API_KEY` as a server secret and sets `AI_ENABLED=true`.
-2. A signed-in user enables **Assistant IA** in the right panel and explicitly requests a review after consenting to share a technical summary.
+The root Dockerfile builds the React interface with Node 22 and serves it from a Python 3.12 application running as UID/GID `10001`. SQLite, sessions, user projects, policies and original uploads live in the persistent `cfa-data` volume. The service port is bound to **host loopback only**.
 
-`OPENAI_MODEL` defaults to `gpt-6.2-sol`; the initial allowlist also includes `gpt-6.2-astra`. Provider access and billing depend on the OpenAI project. A key is never accepted in a project file, client-side preference or browser UI.
-
-Only the explicit review action contacts the provider. The server sends an allowlisted aggregate summary and the question, without original drawings, images, filenames, room names or exact coordinate arrays. Results are structured observations and checks. AI cannot edit the scene or certify compliance. Disabling cancels/suppresses pending UI results and prevents new provider calls; it cannot undo an already started provider request.
-
-No API key is bundled and no paid request is made by tests. [Complete AI configuration and data-flow documentation](docs/AI.md).
-
-## Repository structure
-
-```text
-app/                 App Router pages and authenticated API routes
-components/          Branded editor, inspector, canvas, optional AI panel
-lib/                 Scene, review geometry, validation, exports, AI adapter
-backend/             FastAPI, Shapely, NetworkX, CAD/PDF/XLSX processing
-backend/examples/    Full demonstration JSON and symbol catalog
-public/brand/        Original approved Novelexia vector assets
-db/ and drizzle/     D1 schema and migrations
-scripts/             Sites framework and publication support
-tests/               Deterministic domain and mocked AI-provider tests
-docs/                Brand, architecture and operating guidance
+```sh
+cp .env.example .env
+chmod 600 .env
+docker compose build
 ```
 
-## Validation
+Set the production origin and any optional server-side provider keys in `.env` or your deployment's secret manager. The default origin is `https://cfa-studio.novelexia.com`; secure cookies are enforced in the supplied compose service.
+
+Create the first administrator in a one-time container using the same persistent volume:
+
+```sh
+read -r -p "Administrator email: " CFA_ADMIN_EMAIL
+read -r -s -p "Administrator password (12+ characters): " CFA_ADMIN_PASSWORD
+printf '\n'
+export CFA_ADMIN_EMAIL CFA_ADMIN_PASSWORD
+docker compose run --rm --no-deps -e CFA_ADMIN_EMAIL -e CFA_ADMIN_PASSWORD studio python -m backend.server --bootstrap-admin
+unset CFA_ADMIN_PASSWORD CFA_ADMIN_EMAIL
+docker compose up -d
+```
+
+Place a trusted HTTPS reverse proxy on the host in front of `127.0.0.1:8000`. For example, after installing Caddy and pointing the domain to the host, its site configuration can be:
+
+```caddyfile
+cfa-studio.novelexia.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Provision DNS/TLS on the chosen host, keep the application port off public interfaces, and preserve the original request Origin. If forwarded client IPs are required for per-IP login limits, set `FORWARDED_ALLOW_IPS` to the actual trusted proxy peer address; container networking may change that address. Do not trust arbitrary senders. Avoid access logs containing activation query tokens.
+
+Back up the entire private data volume, including uploads. Use SQLite's backup API or stop the application for a consistent database/filesystem backup; copying a live database file alone can omit WAL transactions. Test restoration before relying on a backup. An existing bind-mounted directory must be writable by UID/GID `10001`. Removing the named volume deletes accounts and projects, so preserve it across rebuilds. Retention and backup schedules belong to the operator.
+
+The provided deployment is one application instance with local durable storage. Horizontal replicas, shared object storage, queueing and PostgreSQL/PostGIS are future architecture changes, not automatic configuration options.
+
+## OpenAI and OpenRouter
+
+AI starts disabled at both the administrator and user levels. There are three requirements before a request:
+
+1. The operator supplies `OPENAI_API_KEY` or `OPENROUTER_API_KEY` on the server.
+2. An administrator enables that provider and allows the desired model in `/admin`.
+3. A user enables AI, selects the provider/model and explicitly consents to the data sent for the requested action.
+
+Keys are never accepted in the browser or stored in project JSON. `AI_ENABLED` and the model environment variables seed policies only when the database is created; later policy changes use the administrator console. A configured indicator confirms the presence of a credential, not successful billing/model access.
+
+**Proposer une implantation** builds bounded engineering candidates, evaluates available geometry/coverage/routing metrics and uses the selected model to produce a structured recommendation. The user inspects the proposal, compares it with the current scene and chooses whether to apply it. The model does not execute arbitrary geometry instructions. Technical review remains available as a separate action. Manual devices are preserved; stale proposals are rejected after edits or configuration changes.
+
+The data sent differs by action: technical review sends an allowlisted summary; planning sends the sanitized metric geometry and candidate metrics needed for that proposal. Source drawings, embedded images and filenames are omitted. A selected provider still processes submitted data under its own policies. No provider is called automatically when the editor loads. See [AI data flow and configuration](docs/AI.md).
+
+## Verification
 
 ```sh
 npm run typecheck
-npm test
-backend/.venv/bin/python -m pytest backend/tests -q
+CFA_TEST_PYTHON=backend/.venv/bin/python npm test
+backend/.venv/bin/python -m pytest backend/tests tests -q
+npm run build
 ```
 
-Checks cover deterministic generation, manual-device retention, all nine lots, wall occlusion, analytical cable lengths, disconnected and different-height trays, unit conversion, malformed scenes, output integrity and the disabled-AI boundary. Native exports are reopened with ezdxf/OpenPyXL/PyMuPDF. Tests inject a provider fetch implementation instead of contacting OpenAI.
+CI installs Python dependencies before JavaScript tests so that the browser-DXF round-trip audit runs. Provider tests use injected responses and test credentials; they do not call a paid model. [Validation record](docs/VALIDATION.md).
 
-## Next engineering milestones
+## Code map
 
-- Validate actual CAD-team blocks and DWG exchange on representative customer drawings; DWG output and XREF-based export are not implemented.
-- Replace indicative rules with traceable project-approved rules and versioned manufacturer data; detector spacing values do not certify SSI compliance.
-- Add job queues, durable original-file storage, per-project native-service authorization, retention and audit records before a multi-tenant production deployment.
-- Expand manual geometry editing to arbitrary polygons, native block expansion, semantic door/window detection and richer layer selection.
-- Add Konva/Pixi if representative large plans justify it, then a Three.js view over the same XYZ scene.
+| Path | Responsibility |
+| --- | --- |
+| `src/`, `components/` | React routes, account/admin views, CAD canvas, inspector and AI panel |
+| `lib/` | Typed scene, deterministic browser geometry, local exports, validation and session client |
+| `backend/app.py` | Application entry point, protected engineering endpoints and static frontend |
+| `backend/auth.py`, `storage.py`, `account_routes.py` | Sessions, accounts, owned projects, invitations and administrator policies |
+| `backend/ai_provider.py`, `ai_plan.py`, `ai_api.py` | Provider adapters, candidate evaluation and authenticated AI endpoints |
+| `backend/engine.py`, `ingestion.py`, `exports.py` | Native geometry, imports and engineering deliverables |
+| `backend/examples/` | Complete demonstration scene and provisional symbol catalog |
+| `public/brand/` | Approved identity assets |
+| `docs/` | Architecture, identity, AI behavior and validation |
 
-Reference floor-planner repositories supplied in the brief are design research, not dependencies copied into this codebase. Third-party runtime dependencies retain their own licenses. Check PyMuPDF/ODA commercial and distribution terms before redistribution.
+## Engineering roadmap
+
+- Validate CAD-team block libraries and real DWG exchange; DWG export and architect-plan XREF attachment are not implemented.
+- Replace provisional spacing rules with traceable project-approved rules and manufacturer data.
+- Add asynchronous jobs for large imports/exports, operational recovery and retention tools, and appropriately scaled database/object storage.
+- Extend semantic wall/door/window recognition, arbitrary room editing and import of complex native blocks.
+- Add a future 3D viewport over the existing XYZ scene contract.
+
+The floor-planner references in the brief informed design research; their source was not copied into this repository. Runtime dependencies retain their own licenses. Review PyMuPDF, ODA and any CAD library's redistribution terms for the chosen commercial deployment.
