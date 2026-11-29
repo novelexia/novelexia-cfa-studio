@@ -1,0 +1,359 @@
+{
+  "catalog": {
+    "RJ45": {
+      "lot": "VDI",
+      "label": "Prise double RJ45",
+      "glyph": "RJ",
+      "mounting_height": 0.3,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "AP": {
+      "lot": "VDI",
+      "label": "Point d’accès Wi-Fi",
+      "glyph": "W",
+      "mounting_height": null,
+      "coverage": {
+        "type": "CIRCLE",
+        "range_m": 15
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "RACK": {
+      "lot": "VDI",
+      "label": "Baie de brassage",
+      "glyph": "B",
+      "mounting_height": 0,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": ""
+    },
+    "SMOKE": {
+      "lot": "SSI",
+      "label": "Détecteur optique",
+      "glyph": "D",
+      "mounting_height": null,
+      "coverage": {
+        "type": "CIRCLE",
+        "range_m": 7.5
+      },
+      "cable_type": "SSI CR1 (à valider)"
+    },
+    "HEAT": {
+      "lot": "SSI",
+      "label": "Détecteur thermique",
+      "glyph": "T",
+      "mounting_height": null,
+      "coverage": {
+        "type": "CIRCLE",
+        "range_m": 5
+      },
+      "cable_type": "SSI CR1 (à valider)"
+    },
+    "DM": {
+      "lot": "SSI",
+      "label": "Déclencheur manuel",
+      "glyph": "DM",
+      "mounting_height": 1.3,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "SSI CR1 (à valider)"
+    },
+    "SOUNDER": {
+      "lot": "SSI",
+      "label": "Diffuseur sonore / flash",
+      "glyph": "DS",
+      "mounting_height": 2.2,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "SSI CR1 (à valider)"
+    },
+    "DOME": {
+      "lot": "CCTV",
+      "label": "Caméra dôme fixe",
+      "glyph": "C",
+      "mounting_height": 2.7,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 12,
+        "fov_deg": 90
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "BULLET": {
+      "lot": "CCTV",
+      "label": "Caméra bullet",
+      "glyph": "C",
+      "mounting_height": 2.7,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 20,
+        "fov_deg": 60
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "PTZ": {
+      "lot": "CCTV",
+      "label": "Caméra PTZ",
+      "glyph": "P",
+      "mounting_height": 2.7,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 25,
+        "fov_deg": 90
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "READER": {
+      "lot": "CTRL_ACCES",
+      "label": "Lecteur de badge",
+      "glyph": "L",
+      "mounting_height": 1.3,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "LOCK": {
+      "lot": "CTRL_ACCES",
+      "label": "Ventouse",
+      "glyph": "V",
+      "mounting_height": 2.1,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "2×1.5 mm² (à valider)"
+    },
+    "EXIT": {
+      "lot": "CTRL_ACCES",
+      "label": "Bouton de sortie",
+      "glyph": "BS",
+      "mounting_height": 1.3,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "DOOR": {
+      "lot": "CTRL_ACCES",
+      "label": "Contact de porte",
+      "glyph": "CP",
+      "mounting_height": 2.1,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "CONTROLLER": {
+      "lot": "CTRL_ACCES",
+      "label": "Contrôleur d’accès",
+      "glyph": "CA",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "PIR": {
+      "lot": "INTRUSION",
+      "label": "Détecteur PIR",
+      "glyph": "PIR",
+      "mounting_height": 2.2,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 10,
+        "fov_deg": 90
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "CONTACT": {
+      "lot": "INTRUSION",
+      "label": "Contact magnétique",
+      "glyph": "CM",
+      "mounting_height": 2.1,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "KEYPAD": {
+      "lot": "INTRUSION",
+      "label": "Clavier intrusion",
+      "glyph": "CL",
+      "mounting_height": 1.4,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "SIREN": {
+      "lot": "INTRUSION",
+      "label": "Sirène",
+      "glyph": "S",
+      "mounting_height": 2.2,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "SPEAKER": {
+      "lot": "SONO",
+      "label": "Haut-parleur plafond",
+      "glyph": "HP",
+      "mounting_height": null,
+      "coverage": {
+        "type": "ACOUSTIC",
+        "dispersion_deg": 90
+      },
+      "cable_type": "2×1.5 mm² (à valider)"
+    },
+    "WALLSPK": {
+      "lot": "SONO",
+      "label": "Haut-parleur mural",
+      "glyph": "HP",
+      "mounting_height": 2.2,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 6,
+        "fov_deg": 90
+      },
+      "cable_type": "2×1.5 mm² (à valider)"
+    },
+    "KNX": {
+      "lot": "GTB",
+      "label": "Capteur KNX / DALI",
+      "glyph": "K",
+      "mounting_height": null,
+      "coverage": {
+        "type": "CIRCLE",
+        "range_m": 4
+      },
+      "cable_type": "Bus KNX (à valider)"
+    },
+    "THERMO": {
+      "lot": "GTB",
+      "label": "Thermostat",
+      "glyph": "TH",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Bus GTB (à valider)"
+    },
+    "ACTUATOR": {
+      "lot": "GTB",
+      "label": "Actionneur",
+      "glyph": "A",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Bus GTB (à valider)"
+    },
+    "SCREEN": {
+      "lot": "AV",
+      "label": "Écran salle de réunion",
+      "glyph": "E",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 5,
+        "fov_deg": 60
+      },
+      "cable_type": "AV (à valider)"
+    },
+    "HUB": {
+      "lot": "AV",
+      "label": "Hub / contrôleur AV",
+      "glyph": "H",
+      "mounting_height": 0.75,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "MIC": {
+      "lot": "AV",
+      "label": "Microphone",
+      "glyph": "M",
+      "mounting_height": 0.75,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "INTERCOM": {
+      "lot": "INTERPHONIE",
+      "label": "Platine vidéo",
+      "glyph": "I",
+      "mounting_height": 1.4,
+      "coverage": {
+        "type": "CONE",
+        "range_m": 5,
+        "fov_deg": 90
+      },
+      "cable_type": "Cat6A S/FTP"
+    },
+    "MONITOR": {
+      "lot": "INTERPHONIE",
+      "label": "Moniteur intérieur",
+      "glyph": "MI",
+      "mounting_height": 1.5,
+      "coverage": {
+        "type": "NONE"
+      },
+      "cable_type": "Cat6A S/FTP"
+    }
+  },
+  "lots": {
+    "VDI": [
+      "VDI / Réseaux",
+      "#2474bc"
+    ],
+    "SSI": [
+      "Sécurité incendie",
+      "#dc4245"
+    ],
+    "CCTV": [
+      "Vidéosurveillance",
+      "#0c8a80"
+    ],
+    "CTRL_ACCES": [
+      "Contrôle d’accès",
+      "#8753bb"
+    ],
+    "INTRUSION": [
+      "Intrusion",
+      "#b56724"
+    ],
+    "SONO": [
+      "Sonorisation",
+      "#ad4889"
+    ],
+    "GTB": [
+      "Domotique / GTB",
+      "#467a38"
+    ],
+    "AV": [
+      "Visioconférence / AV",
+      "#4d64bb"
+    ],
+    "INTERPHONIE": [
+      "Interphonie",
+      "#64748b"
+    ]
+  },
+  "rules": {
+    "rj45_area": 10.0,
+    "ap_radius": 15.0,
+    "smoke_area": 60.0,
+    "smoke_radius": 7.5,
+    "service_loop": 2.0,
+    "speaker_dispersion": 90.0
+  }
+}

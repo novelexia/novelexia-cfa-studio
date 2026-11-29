@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="novelexia-favicon-title novelexia-favicon-desc">
+<title id="novelexia-favicon-title">Novelexia favicon</title>
+<desc id="novelexia-favicon-desc">N/X monogram centered on a deep-navy tile.</desc>
+<rect x="4" y="4" width="120" height="120" rx="20" fill="#07152E"/><g transform="translate(18.61 35.695) scale(0.255)"><g data-component="monogram"><path d="M6 8V214H30L52 192V56H66L218.727273 216H344.972973L182 36H132L266 184H250L82 8Z" fill="#FFFFFF" fill-rule="evenodd" data-part="structure"/><path d="M50 216L130 136L160 166L110 216Z M290 6H350L256 100L226 70Z" fill="#FE6C02" fill-rule="evenodd" data-part="x-arms"/></g></g>
+</svg>
