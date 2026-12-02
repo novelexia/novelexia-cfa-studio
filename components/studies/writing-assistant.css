@@ -60,6 +60,7 @@
 .st-writing-project span { display: block; margin-top: 3px; color: #94a0ae; }
 .st-writing-spin { animation: st-writing-spin 1s linear infinite; }
 @keyframes st-writing-spin { to { transform: rotate(360deg); } }
-@media(max-width: 1100px) { .st-writing-assistant { position: static; }.st-writing-content { max-height: none; }.st-writing-actions { grid-template-columns: repeat(5, minmax(0,1fr)); }.st-writing-actions button:first-child { grid-column: auto; }.st-writing-actions button { justify-content: center; }.st-writing-actions button svg { display: none; }.st-writing-action-help { min-height: 0; }.st-writing-apply button { flex-basis: auto; } }
+/* Match the editor layout: a stacked assistant must scroll with the document. */
+@media(max-width: 1360px) { .st-writing-assistant { position: static; }.st-writing-content { max-height: none; }.st-writing-actions { grid-template-columns: repeat(5, minmax(0,1fr)); }.st-writing-actions button:first-child { grid-column: auto; }.st-writing-actions button { justify-content: center; }.st-writing-actions button svg { display: none; }.st-writing-action-help { min-height: 0; }.st-writing-apply button { flex-basis: auto; } }
 @media(max-width: 700px) { .st-writing-content { padding: 15px; }.st-writing-header { padding: 15px; }.st-writing-actions { grid-template-columns: repeat(2, minmax(0,1fr)); }.st-writing-actions button:first-child { grid-column: 1 / -1; }.st-writing-actions button svg { display: block; }.st-writing-actions button { justify-content: flex-start; }.st-writing-assistant textarea { font-size: 16px; }.st-writing-apply button { flex-basis: 100%; } }
 @media(prefers-reduced-motion: reduce) { .st-writing-spin { animation: none; } }

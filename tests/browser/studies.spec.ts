@@ -65,8 +65,9 @@ test('one continuous linked document preserves rich prose, scoped chapters and i
 
   const introduction = prose(page);
   await introduction.fill('Texte validé.');
-  await introduction.press('Home');
-  await introduction.press('Shift+End');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('Texte validé.');
   await page.getByRole('toolbar', { name: 'Mise en forme du document' }).getByRole('button', { name: 'Gras', exact: true }).click();
   await expect(introduction.locator('strong')).toHaveText('Texte validé.');
   await expect(page.locator('.st-saved')).toHaveText('Enregistré');
@@ -163,7 +164,7 @@ test('the original Studio hands off the same project, refreshes the same documen
   const initialSVG = svgSource((await initialPlan.getAttribute('src'))!);
   expect(initialSVG).toContain('data-plan-renderer="cfa-studio"');
   for (const id of originalIds) expect(initialSVG).toContain('data-id="' + id + '"');
-  await page.getByRole('button', { name: 'Studio', exact: true }).click();
+  await page.getByRole('link', { name: 'Studio', exact: true }).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/studio');
   expect(new URL(page.url()).searchParams.get('project')).toBe(projectId);
 
@@ -173,7 +174,7 @@ test('the original Studio hands off the same project, refreshes the same documen
   expect(new URL(page.url()).searchParams.get('study')).toBe(studyId);
   await expect(prose(page)).toHaveText('Choix de conception conservé au retour depuis le plan.');
 
-  await page.getByRole('button', { name: 'Studio', exact: true }).click();
+  await page.getByRole('link', { name: 'Studio', exact: true }).click();
   await page.getByRole('combobox', { name: 'Symbole', exact: true }).selectOption('AP');
   await page.getByRole('button', { name: 'Placer sur le plan', exact: true }).click();
   await clickPlan(page, 5, 5);

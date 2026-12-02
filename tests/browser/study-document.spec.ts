@@ -121,6 +121,7 @@ for (const width of [390, 1280]) {
 
     await toolbar(page).getByRole('button', { name: 'Assistant IA', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Assistant IA de rédaction', exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Assistant IA de rédaction', exact: true })).toHaveCSS('position', 'static');
     await expect(toolbar(page).getByRole('button', { name: 'Assistant IA', exact: true })).toHaveAttribute('aria-expanded', 'true');
     const table = tables.first();
     const header = 'Désignation complète et caractéristiques techniques des équipements nécessaires à la réalisation des installations de communication et de sécurité du bâtiment';
@@ -169,15 +170,16 @@ test('table header and body defaults allow explicit font sizes to be edited and 
   await createStudy(page);
   const table = documentEditor(page).locator('table[data-source-id]').first();
   const sourceId = await table.getAttribute('data-source-id');
-  const sizes = toolbar(page).getByRole('textbox', { name: 'Taille de police en points', exact: true });
+  const sizes = toolbar(page).getByRole('combobox', { name: 'Taille de police en points', exact: true });
   for (const { tag, label, inherited, points, pixels } of [
     { tag: 'th', label: 'Titre', inherited: '12', points: '18', pixels: '24px' },
     { tag: 'td', label: 'Corps', inherited: '10.5', points: '15', pixels: '20px' },
   ]) {
     const paragraph = table.locator(tag).first().locator('p').first();
     await paragraph.fill(label);
-    await paragraph.press('Home');
-    await paragraph.press('Shift+End');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe(label);
     await expect(sizes).toHaveValue(inherited);
     await sizes.fill(points);
     await sizes.press('Enter');

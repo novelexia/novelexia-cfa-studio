@@ -8,6 +8,8 @@ export default defineConfig({
   use: {
     baseURL: origin,
     viewport: {width: 1440, height: 820},
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
     launchOptions: {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH},
   },
   webServer: [{
