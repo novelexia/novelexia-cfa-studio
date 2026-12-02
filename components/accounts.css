@@ -23,3 +23,5 @@
     height: calc(100dvh - var(--topbar-height));
   }
 }
+
+.dashboard-project-entry{min-width:0}.studies-project-link{display:inline-flex;align-items:center;gap:6px;margin:8px 0 2px}

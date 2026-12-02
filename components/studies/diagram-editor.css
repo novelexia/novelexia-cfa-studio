@@ -1,0 +1,111 @@
+.st-dialog:has(.st-diagram-editor) {
+  width: 1160px;
+  max-width: min(1160px, 96vw);
+}
+.st-diagram-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 18px;
+  align-items: start;
+}
+.st-diagram-title,
+.st-diagram-error { grid-column: 1 / -1; }
+.st-diagram-editor .st-label { font-size: 14px; }
+.st-diagram-editor input,
+.st-diagram-editor select { width: 100%; min-width: 0; font-size: 14px; }
+.st-diagram-title { margin: 0; }
+.st-diagram-title input { font-size: 16px; }
+.st-diagram-workspace { min-width: 0; }
+.st-diagram-toolbar { display: flex; flex-wrap: wrap; gap: 7px; }
+.st-diagram-toolbar .st-mini-btn { font-size: 14px; }
+.st-diagram-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #64788a;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 12px 0;
+}
+.st-diagram-hint svg { flex: 0 0 15px; margin-top: 2px; }
+.st-diagram-canvas {
+  overflow: auto;
+  max-height: 540px;
+  border: 1px solid #ccd8e1;
+  border-radius: 7px;
+  background: #f7fafb;
+  overscroll-behavior: contain;
+}
+.st-diagram-canvas > svg { display: block; min-width: 740px; max-width: none; font-family: var(--font-body, 'Manrope', sans-serif); }
+.st-diagram-node { cursor: grab; outline: none; touch-action: none; }
+.st-diagram-node:active { cursor: grabbing; }
+.st-diagram-node rect { fill: white; stroke: #a9bfcb; stroke-width: 1.4; }
+.st-diagram-node:hover rect,
+.st-diagram-node:focus-visible rect { stroke: #a95a18; stroke-width: 2.5; }
+.st-diagram-node.is-selected rect { fill: #fffaf5; stroke: #e87920; stroke-width: 3; }
+.st-diagram-node image,
+.st-diagram-node text,
+.st-diagram-edge text { pointer-events: none; user-select: none; }
+.st-diagram-edge { cursor: pointer; outline: none; }
+.st-diagram-edge rect { fill: #f7fafb; stroke: #d4e0e6; stroke-width: 1; }
+.st-diagram-edge:hover rect,
+.st-diagram-edge:focus-visible rect,
+.st-diagram-edge.is-selected rect { fill: #fff7ee; stroke: #e87920; stroke-width: 2; }
+.st-diagram-inspector {
+  min-width: 0;
+  border: 1px solid #d6e0e7;
+  background: #f8fafc;
+  border-radius: 7px;
+  padding: 15px;
+}
+.st-diagram-inspector-heading { display: flex; gap: 9px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid #dce4eb; margin-bottom: 12px; }
+.st-diagram-inspector-heading > img { width: 46px; height: 36px; object-fit: contain; }
+.st-diagram-inspector-heading h3 { font-size: 16px; margin: 0 0 3px; }
+.st-diagram-inspector-heading span { font-size: 12px; color: #657b8c; }
+.st-diagram-inspector .st-mini-btn { max-width: 100%; text-align: left; line-height: 1.5; font-size: 14px; }
+.st-diagram-coordinates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.st-diagram-detail-note { color: #657b8c; font-size: 13px; line-height: 1.55; }
+.st-diagram-delete { color: #a83e31; margin-top: 10px; }
+.st-diagram-empty-inspector { padding: 7px 0; color: #63788d; }
+.st-diagram-empty-inspector > svg { color: #e17a2b; }
+.st-diagram-empty-inspector h3 { color: #233e55; font-size: 16px; }
+.st-diagram-empty-inspector p { font-size: 14px; line-height: 1.65; }
+.st-diagram-element-list { margin-top: 13px; }
+.st-diagram-element-list summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #233e55; line-height: 1.65; }
+.st-diagram-element-list summary span { display: block; margin-left: 15px; font-size: 12px; font-weight: 400; color: #6b8192; }
+.st-diagram-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.st-diagram-picks button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #d9e3ea;
+  border-radius: 5px;
+  background: white;
+  text-align: left;
+  color: #344f63;
+  font-size: 14px;
+}
+.st-diagram-picks img { width: 28px; height: 24px; object-fit: contain; }
+.st-diagram-wire-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.st-diagram-wire-list button { display: flex; align-items: center; gap: 8px; border: 1px solid #d9e3ea; border-radius: 5px; background: white; color: #38536a; padding: 8px; text-align: left; min-width: 0; }
+.st-diagram-wire-list button > svg { flex: 0 0 15px; }
+.st-diagram-wire-list b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.st-diagram-wire-list small { display: block; font-size: 12px; color: #738597; margin-top: 3px; }
+.st-diagram-picks .is-selected,
+.st-diagram-wire-list .is-selected { border-color: #e87920; background: #fff7ef; }
+@media (max-width: 900px) {
+  .st-diagram-editor { grid-template-columns: 1fr; }
+  .st-diagram-inspector { order: 2; }
+  .st-diagram-error { order: 3; }
+  .st-diagram-canvas { max-height: 420px; }
+}
+@media (max-width: 560px) {
+  .st-dialog:has(.st-diagram-editor) { max-width: 98vw; max-height: 94dvh; }
+  .st-diagram-editor { padding: 12px; gap: 12px; }
+  .st-diagram-toolbar { gap: 5px; }
+  .st-diagram-toolbar .st-mini-btn { padding: 7px; }
+  .st-diagram-wire-list { grid-template-columns: 1fr; }
+  .st-diagram-canvas { max-height: 360px; }
+}

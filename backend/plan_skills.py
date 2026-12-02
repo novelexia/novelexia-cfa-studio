@@ -41,7 +41,7 @@ def select_skills(mode: str, level: dict, lots: Iterable[str] = ()) -> tuple[str
     selected_lots = set(lots)
     selected = [s for s in catalog() if mode in s.get("modes", ())
                 or (s["kind"] == "drawing" and s["id"] == profile)
-                or (mode in ("plan", "review") and s.get("lot") in selected_lots)]
+                or (mode in ("plan", "review", "study-review") and s.get("lot") in selected_lots)]
     # Only IDs from the installed catalog can reach the filesystem.
     guidance = "\n\n".join(_guidance(s["kind"], s["id"]) for s in selected)
     return guidance, [s["id"] for s in selected]

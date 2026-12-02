@@ -1,4 +1,4 @@
-import {StrictMode} from 'react';
+import {StrictMode,Suspense,lazy} from 'react';
 import {createRoot} from 'react-dom/client';
 import '@fontsource/chakra-petch/latin-400.css';
 import '@fontsource/chakra-petch/latin-500.css';
@@ -17,6 +17,7 @@ import DashboardView from '@/components/DashboardView';
 import AccountView from '@/components/AccountView';
 import AdminView from '@/components/AdminView';
 import Studio from '@/components/Studio';
+const StudiesPage=lazy(()=>import('@/components/studies/StudiesPage'));
 
 if(import.meta.env.VITE_VISUAL_PREVIEW==='1') {
  const {installPreviewAPI}=await import('@/lib/preview-api');
@@ -24,6 +25,7 @@ if(import.meta.env.VITE_VISUAL_PREVIEW==='1') {
 }
 function Application() {
  const path=window.location.pathname.replace(/\/$/,'')||'/';
+ if(path==='/etudes')return <Suspense fallback={<main>Ouverture des études…</main>}><StudiesPage/></Suspense>;
  if(path==='/studio'||(path==='/'&&import.meta.env.VITE_VISUAL_PREVIEW==='1'))return <Studio/>;
  if(path==='/account')return <AccountView/>;
  if(path==='/admin')return <AdminView/>;

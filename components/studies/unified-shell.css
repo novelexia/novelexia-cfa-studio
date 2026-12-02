@@ -1,0 +1,37 @@
+.st-unified .st-wrap {
+  max-width: 1480px;
+  padding: 24px clamp(16px, 2.6vw, 40px) 48px;
+}
+.st-unified .st-page-heading { margin-bottom: 16px; }
+.st-unified .st-page-heading h1 { font-size: clamp(26px, 2.2vw, 34px); }
+.st-unified .st-document-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 12px 0 17px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.st-document-source > span { display: inline-flex; align-items: center; gap: 7px; }
+.st-document-source > span:first-child { color: #355b4c; }
+.st-document-source > .st-mini-btn { margin-left: auto; }
+.st-document-source .st-source-change {
+  flex-basis: 100%;
+  color: #82501c;
+  background: #fff4e7;
+  border: 1px solid #edd9bd;
+  padding: 8px 12px;
+  border-radius: 5px;
+  margin: 0;
+}
+.st-unified-content { min-width: 0; }
+.st-unified .st-rail-label { margin-top: 0; }
+.st-unified .st-outline button { font-size: 12px; }
+@media(max-width: 700px) {
+  .st-unified .st-wrap { padding: 18px 12px 30px; }
+  .st-unified .st-page-heading { gap: 14px; }
+  .st-unified .st-actions { width: 100%; gap: 6px; }
+  .st-unified .st-actions .st-btn { padding-inline: 10px; font-size: 12px; }
+  .st-document-source { column-gap: 12px; }
+}
