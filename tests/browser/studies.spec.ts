@@ -83,9 +83,13 @@ test('one continuous linked document preserves rich prose, scoped chapters and i
   await expect(prose(page).locator('strong')).toHaveText('Texte validé.');
 
   await prose(page).click();
-  await page.getByRole('button', { name: 'Relire le document', exact: true }).click();
+  await page.getByRole('button', { name: 'Relecture globale', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Relecture de démonstration', exact: true });
-  await expect(review.getByLabel('Périmètre de relecture')).toHaveValue('one');
+  const reviewScope = review.getByLabel('Périmètre de relecture');
+  await expect(reviewScope).toHaveValue('all');
+  await reviewScope.selectOption('one');
+  await expect(reviewScope).toHaveValue('one');
+  await expect(review.locator('blockquote')).toHaveText('Texte validé.');
   await review.getByLabel('Voir une suggestion locale').check();
   await review.getByRole('button', { name: 'Obtenir une suggestion', exact: true }).click();
   await review.getByLabel('Proposition modifiable').fill('Proposition revue et acceptée par le bureau.');
