@@ -21,6 +21,7 @@ from .exports import engineering_package, export_pdf, export_xlsx
 from .report_tables import standalone, quote_pages, schedule_pages
 from .ingestion import MAX_UPLOAD_BYTES, import_plan
 from .schema import Scene
+from .studies import router as studies_router
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 28 * 1024 * 1024
@@ -92,6 +93,7 @@ app = FastAPI(title="Novelexia CFA Studio", version="0.3.0", lifespan=lifespan)
 app.add_middleware(RequestBoundary)
 app.include_router(account_router)
 app.include_router(equipment_router)
+app.include_router(studies_router)
 
 
 class Job(BaseModel):

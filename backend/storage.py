@@ -81,6 +81,18 @@ def init_db() -> None:
                 revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL,
                 PRIMARY KEY(user_id, project_id)
             );
+            CREATE TABLE IF NOT EXISTS studies (
+                user_id TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL,
+                project_revision INTEGER NOT NULL, revision INTEGER NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL,
+                PRIMARY KEY(user_id,project_id,id), FOREIGN KEY(user_id,project_id) REFERENCES projects(user_id,project_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS study_issues (
+                user_id TEXT NOT NULL, project_id TEXT NOT NULL, study_id TEXT NOT NULL, number INTEGER NOT NULL,
+                draft_revision INTEGER NOT NULL, date TEXT NOT NULL, author TEXT NOT NULL, project_revision INTEGER NOT NULL,
+                body TEXT NOT NULL, pdf BLOB NOT NULL, PRIMARY KEY(user_id,project_id,study_id,number),
+                UNIQUE(user_id,project_id,study_id,draft_revision),
+                FOREIGN KEY(user_id,project_id,study_id) REFERENCES studies(user_id,project_id,id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS uploads (
                 source_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 extension TEXT NOT NULL, created_at TEXT NOT NULL

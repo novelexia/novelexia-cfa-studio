@@ -7,7 +7,8 @@
     "modes": [
       "trace",
       "plan",
-      "review"
+      "review",
+      "study-review"
     ]
   },
   {
@@ -35,6 +36,15 @@
     "description": "Interpréter les quantités et préparer les vérifications sur site.",
     "modes": [
       "review"
+    ]
+  },
+  {
+    "id": "study-review",
+    "kind": "general",
+    "title": "Relecture de dossier technique",
+    "description": "Vérifier les hypothèses, unités et justifications des chapitres sélectionnés.",
+    "modes": [
+      "study-review"
     ]
   },
   {

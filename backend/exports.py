@@ -314,7 +314,7 @@ def check_pdf_complexity(scene):
                      for level in scene["levels"])
     if complexity > 30_000:
         raise ValueError("Plan trop complexe pour le PDF local. Réduisez le nombre de segments ou de caméras.")
-def engineering_package(scene, source_directory: Path, overlay=True):
+def engineering_package(scene, source_directory: Path, overlay=True, study_issue=None):
     if any(not level["calibrated"] or not level["reviewed"] for level in scene["levels"]):
         raise ValueError("Tous les niveaux doivent être calibrés et revus avant export.")
     check_pdf_complexity(scene)
@@ -331,6 +331,9 @@ def engineering_package(scene, source_directory: Path, overlay=True):
         archive.writestr("CFA-nomenclature-cables.xlsx", export_xlsx(scene))
         archive.writestr("CFA-pre-etude.pdf", export_pdf(scene,overlay))
         archive.writestr("CFA-devis-XOF.pdf",standalone(scene,quote_pages))
+        if study_issue is not None:
+            number, pdf = study_issue
+            archive.writestr(f"Etude-technique-R{number}.pdf", pdf)
         archive.writestr("scene.json", json.dumps(scene, ensure_ascii=False, indent=2))
         archive.writestr("LIRE-MOI.txt", (
             NOTICE + "\n\n"

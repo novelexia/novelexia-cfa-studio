@@ -1,0 +1,15 @@
+.button.study-entry-button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.study-entry-button > svg {
+  flex: none;
+}
+
+.study-entry-button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

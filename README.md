@@ -18,6 +18,7 @@ Source: [novelexia/novelexia-cfa-studio](https://github.com/novelexia/novelexia-
 | Coverage and cable routing | Wall-clipped camera/PIR cones; indicative coverage circles; elevation-aware tray paths, vertical drops, service loop and unresolved-route flags |
 | Architectural input | JSON projects, PDF/DXF import and a separately installed ODA adapter for DWG input |
 | Engineering export | Download plans, the equipment schedule and the quote as separate PDFs. Each floor and trade sheet can show its own source as a faint registered background. The ZIP adds native DXF, Excel, project JSON and available originals. |
+| Technical studies | Generate a dossier from a saved project and selected floors/lots, edit its text, tables and figures in one document, review source updates and retain issued PDF revisions. |
 | Estimates | Burkina Faso, FCFA (XOF). Project-wide quantities, dated supplier offers or editable allowances, installation time, cable lengths, drawing fees and tax. |
 | User workspace | Password sign-in, profile/password management, private project list, optimistic save revisions and a browser draft |
 | Administration | Provision users, copy one-time activation links, change roles/availability, inspect service status and manage provider/model policies |
@@ -44,6 +45,14 @@ Administrators configure public HTTPS supplier feeds in **Sources de confiance**
 ```
 
 Use an existing symbol code for equipment placed on the drawing or `ACCESSORY` for a separate supply. The starter references and budget allowances are in the [equipment catalogue](backend/equipment/catalog.json).
+
+## Technical studies
+
+In the Studio, choose **Études techniques** in the left sidebar, or use that link on a saved project in the dashboard. **Enregistrer et ouvrir les études** saves pending implantation changes before opening the dossier. Select the floors and lots, review the source revision and generate the report.
+
+The **Document d’étude** is a continuous editor for prose, tables, diagrams and annexes, with font controls and contextual figure tools. Changes to a saved implantation are applied through an explicit document refresh that preserves authored content and presents conflicts for review. **Fichier** exports PDF, Markdown or a ZIP with rich document data; **Révisions** retains the issued PDF and its historical dossier snapshot.
+
+**Assistant IA** can draft or revise a selected passage using the existing server-side provider configuration and explicit consent. Its output remains an editable proposal until accepted. Diagram generation and document assistance do not replace the engineer's technical review. See [study integration, data model and validation](docs/STUDY-INTEGRATION.md).
 
 ## Identity
 
@@ -162,7 +171,7 @@ backend/.venv/bin/python -m pytest backend/tests tests -q
 npm run build
 ```
 
-The Chromium tests exercise independent sidebar scrolling, the footer and the inspector toggle at desktop, tablet and phone sizes, alongside room editing, calibration, wiring and quote workflows.
+The Chromium tests exercise independent sidebar scrolling, the footer and the inspector toggle at desktop, tablet and phone sizes, alongside room editing, calibration, wiring, quote workflows and the study document's editing, tables and exports.
 
 ```sh
 npx playwright install --with-deps --only-shell chromium
@@ -183,6 +192,7 @@ CI installs Python dependencies before JavaScript tests so that the browser-DXF 
 | `backend/auth.py`, `storage.py`, `account_routes.py` | Sessions, accounts, owned projects, invitations and administrator policies |
 | `backend/ai_provider.py`, `ai_plan.py`, `ai_api.py` | Provider adapters, candidate evaluation and authenticated AI endpoints |
 | `backend/engine.py`, `ingestion.py`, `exports.py` | Native geometry, imports and engineering deliverables |
+| `components/studies/`, `lib/studies/`, `backend/studies.py` | Technical dossier editing, source refresh, exports, writing assistance and owned revisions |
 | `backend/examples/` | Complete demonstration scene and provisional symbol catalog |
 | `public/brand/` | Approved identity assets |
 | `docs/` | Architecture, identity, AI behavior and validation |
